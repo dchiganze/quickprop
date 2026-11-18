@@ -623,6 +623,7 @@ function AgencyCard({
         <AgencyMetric label="Branches" value={agency.branchCount} icon={<GitBranch className="h-3.5 w-3.5" />} />
         <AgencyMetric label="Agents" value={agency.teamCount} icon={<Users className="h-3.5 w-3.5" />} />
         <AgencyMetric label="Active listings" value={agency.activeListings} />
+        <AgencyMetric label="Draft listings" value={agency.draftListings} />
         <AgencyMetric label="Total listings" value={agency.totalListings} />
         <AgencyMetric label="Leads" value={agency.totalLeads} icon={<BarChart3 className="h-3.5 w-3.5" />} />
       </div>
@@ -654,7 +655,7 @@ function AgencyCard({
                 </Button>
               )}
               <span className="hidden text-xs text-muted-foreground sm:inline">
-                {branch.activeListings} active · {branch.totalLeads} leads
+                {branch.activeListings} active · {branch.draftListings} drafts · {branch.totalLeads} leads
               </span>
               {branch.status === 'active' && (
                 <Select

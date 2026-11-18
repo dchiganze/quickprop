@@ -56,6 +56,7 @@ import {
   PlatformCleanupSnapshotChangedError,
 } from "../lib/platform-data-cleanup";
 import { belongsToAgencyListing } from "../lib/agency-listing-scope";
+import { isDraftPropertyState } from "../lib/property-drafts";
 
 const router: IRouter = Router();
 
@@ -531,6 +532,7 @@ async function loadAdminAgencySnapshot() {
       members,
       agentCount: members.length,
       activeListings: branchProperties.filter((property) => property.status === "public").length,
+      draftListings: branchProperties.filter((property) => isDraftPropertyState(property.status, property.pipelineStage)).length,
       totalListings: branchProperties.length,
       totalLeads: branchLeads.length,
     };
@@ -545,6 +547,7 @@ async function loadAdminAgencySnapshot() {
         branchCount: nestedBranches.length,
         teamCount: nestedBranches.reduce((total, branch) => total + branch.agentCount, 0),
         activeListings: nestedBranches.reduce((total, branch) => total + branch.activeListings, 0),
+        draftListings: nestedBranches.reduce((total, branch) => total + branch.draftListings, 0),
         totalListings: nestedBranches.reduce((total, branch) => total + branch.totalListings, 0),
         totalLeads: nestedBranches.reduce((total, branch) => total + branch.totalLeads, 0),
       };

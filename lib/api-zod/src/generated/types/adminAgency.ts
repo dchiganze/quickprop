@@ -25,6 +25,7 @@ export interface AdminAgency {
   branchCount: number;
   teamCount: number;
   activeListings: number;
+  draftListings: number;
   totalListings: number;
   totalLeads: number;
 }

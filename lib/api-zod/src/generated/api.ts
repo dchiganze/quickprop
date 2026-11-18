@@ -6218,12 +6218,14 @@ export const GetAdminAgenciesResponse = zod.object({
 })),
   "agentCount": zod.number(),
   "activeListings": zod.number(),
+  "draftListings": zod.number(),
   "totalListings": zod.number(),
   "totalLeads": zod.number()
 })),
   "branchCount": zod.number(),
   "teamCount": zod.number(),
   "activeListings": zod.number(),
+  "draftListings": zod.number(),
   "totalListings": zod.number(),
   "totalLeads": zod.number()
 })),
@@ -6246,6 +6248,7 @@ export const GetAdminAgenciesResponse = zod.object({
 })),
   "agentCount": zod.number(),
   "activeListings": zod.number(),
+  "draftListings": zod.number(),
   "totalListings": zod.number(),
   "totalLeads": zod.number()
 }))
@@ -6303,12 +6306,14 @@ export const CreateAdminAgencyResponse = zod.object({
 })),
   "agentCount": zod.number(),
   "activeListings": zod.number(),
+  "draftListings": zod.number(),
   "totalListings": zod.number(),
   "totalLeads": zod.number()
 })),
   "branchCount": zod.number(),
   "teamCount": zod.number(),
   "activeListings": zod.number(),
+  "draftListings": zod.number(),
   "totalListings": zod.number(),
   "totalLeads": zod.number()
 })
@@ -6366,12 +6371,14 @@ export const UpdateAdminAgencyResponse = zod.object({
 })),
   "agentCount": zod.number(),
   "activeListings": zod.number(),
+  "draftListings": zod.number(),
   "totalListings": zod.number(),
   "totalLeads": zod.number()
 })),
   "branchCount": zod.number(),
   "teamCount": zod.number(),
   "activeListings": zod.number(),
+  "draftListings": zod.number(),
   "totalListings": zod.number(),
   "totalLeads": zod.number()
 })
@@ -6412,12 +6419,14 @@ export const ArchiveAdminAgencyResponse = zod.object({
 })),
   "agentCount": zod.number(),
   "activeListings": zod.number(),
+  "draftListings": zod.number(),
   "totalListings": zod.number(),
   "totalLeads": zod.number()
 })),
   "branchCount": zod.number(),
   "teamCount": zod.number(),
   "activeListings": zod.number(),
+  "draftListings": zod.number(),
   "totalListings": zod.number(),
   "totalLeads": zod.number()
 })
@@ -6461,6 +6470,7 @@ export const CreateAdminAgencyBranchResponse = zod.object({
 })),
   "agentCount": zod.number(),
   "activeListings": zod.number(),
+  "draftListings": zod.number(),
   "totalListings": zod.number(),
   "totalLeads": zod.number()
 })
@@ -6544,6 +6554,7 @@ export const UpdateAdminAgencyBranchResponse = zod.object({
 })),
   "agentCount": zod.number(),
   "activeListings": zod.number(),
+  "draftListings": zod.number(),
   "totalListings": zod.number(),
   "totalLeads": zod.number()
 })
@@ -6575,6 +6586,7 @@ export const ArchiveAdminAgencyBranchResponse = zod.object({
 })),
   "agentCount": zod.number(),
   "activeListings": zod.number(),
+  "draftListings": zod.number(),
   "totalListings": zod.number(),
   "totalLeads": zod.number()
 })

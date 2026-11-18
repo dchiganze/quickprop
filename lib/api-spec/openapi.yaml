@@ -5401,7 +5401,7 @@ components:
           items: { $ref: "#/components/schemas/AdminAgencyBranch" }
     AdminAgency:
       type: object
-      required: [id, name, status, logoUrl, email, phone, website, aboutText, branches, branchCount, teamCount, activeListings, totalListings, totalLeads]
+      required: [id, name, status, logoUrl, email, phone, website, aboutText, branches, branchCount, teamCount, activeListings, draftListings, totalListings, totalLeads]
       properties:
         id: { type: integer }
         name: { type: string }
@@ -5417,11 +5417,12 @@ components:
         branchCount: { type: integer }
         teamCount: { type: integer }
         activeListings: { type: integer }
+        draftListings: { type: integer }
         totalListings: { type: integer }
         totalLeads: { type: integer }
     AdminAgencyBranch:
       type: object
-      required: [id, agencyId, name, address, phone, isMain, status, members, agentCount, activeListings, totalListings, totalLeads]
+      required: [id, agencyId, name, address, phone, isMain, status, members, agentCount, activeListings, draftListings, totalListings, totalLeads]
       properties:
         id: { type: integer }
         agencyId: { type: ["integer", "null"] }
@@ -5435,6 +5436,7 @@ components:
           items: { $ref: "#/components/schemas/AdminAgencyMember" }
         agentCount: { type: integer }
         activeListings: { type: integer }
+        draftListings: { type: integer }
         totalListings: { type: integer }
         totalLeads: { type: integer }
     AdminAgencyMember:

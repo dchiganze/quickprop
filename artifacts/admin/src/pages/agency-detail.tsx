@@ -92,7 +92,7 @@ export default function AgencyDetail({ params }: Props) {
   const agentBranchNames = useMemo(() => new Map(scopedAgents.map((agent) => [agent.id, agent.branchName])), [scopedAgents]);
   const listings = useMemo(
     () => (propertiesQuery.data ?? []).filter((property) =>
-      property.status === 'public' && (
+      (property.status === 'public' || property.status === 'draft' || property.pipelineStage === 'draft') && (
         (property.branchId != null && branchIds.has(property.branchId)) ||
         (property.branchId == null && property.agentId != null && agentIds.has(property.agentId))
       )
@@ -211,6 +211,7 @@ export default function AgencyDetail({ params }: Props) {
             <Metric label="Branches" value={agency.branchCount} />
             <Metric label="Team" value={agency.teamCount} />
             <Metric label="Active listings" value={agency.activeListings} />
+            <Metric label="Draft listings" value={agency.draftListings} />
             <Metric label="Total listings" value={agency.totalListings} />
             <Metric label="Total leads" value={agency.totalLeads} />
           </div>
@@ -277,7 +278,7 @@ export default function AgencyDetail({ params }: Props) {
         <div className="flex flex-col gap-3 border-b p-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="font-semibold">Agency records</h2>
-            <p className="mt-0.5 text-xs text-muted-foreground">Live listings are linked by agency branch, or by assigned agent when a synced listing has no branch ID.</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">Live listings and drafts are linked by agency branch or assigned agent.</p>
           </div>
           <div className="relative w-full sm:max-w-xs">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />

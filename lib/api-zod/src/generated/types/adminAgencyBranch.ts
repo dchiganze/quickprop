@@ -22,6 +22,7 @@ export interface AdminAgencyBranch {
   members: AdminAgencyMember[];
   agentCount: number;
   activeListings: number;
+  draftListings: number;
   totalListings: number;
   totalLeads: number;
 }
