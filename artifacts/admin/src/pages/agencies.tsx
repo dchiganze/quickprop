@@ -417,7 +417,7 @@ export default function Agencies() {
                   allAgencies={agencies}
                   searchQuery={query}
                   onEdit={() => setAgencyDialog({ agency })}
-                  onView={() => setLocation(`/agencies/${agency.id}`)}
+                  onView={(status) => setLocation(`/agencies/${agency.id}${status ? `?status=${status}` : ''}`)}
                   onArchive={() => handleAgencyArchive(agency)}
                   onAddBranch={() => setBranchDialog({ agencyId: agency.id, branch: null })}
                   onAddAgent={() => setAgentDialog({ agency, defaultBranchId: null })}
@@ -562,7 +562,7 @@ function AgencyCard({
   allAgencies: AdminAgency[];
   searchQuery: string;
   onEdit: () => void;
-  onView: () => void;
+  onView: (status?: 'public' | 'draft') => void;
   onArchive: () => void;
   onAddBranch: () => void;
   onAddAgent: () => void;
@@ -585,7 +585,7 @@ function AgencyCard({
               <h2 className="truncate text-base font-semibold">
                 <button
                   type="button"
-                  onClick={onView}
+                  onClick={() => onView()}
                   className="text-left hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   data-testid={`link-agency-${agency.id}`}
                 >
@@ -603,7 +603,7 @@ function AgencyCard({
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" onClick={onView} data-testid={`button-view-agency-${agency.id}`}>
+          <Button size="sm" variant="outline" onClick={() => onView()} data-testid={`button-view-agency-${agency.id}`}>
             View details
           </Button>
           <Button size="sm" variant="outline" onClick={onEdit}><Pencil className="mr-2 h-3.5 w-3.5" /> Edit</Button>
@@ -622,8 +622,8 @@ function AgencyCard({
       <div className="grid grid-cols-2 gap-3 border-y bg-muted/20 px-4 py-3 sm:grid-cols-5">
         <AgencyMetric label="Branches" value={agency.branchCount} icon={<GitBranch className="h-3.5 w-3.5" />} />
         <AgencyMetric label="Agents" value={agency.teamCount} icon={<Users className="h-3.5 w-3.5" />} />
-        <AgencyMetric label="Active listings" value={agency.activeListings} />
-        <AgencyMetric label="Draft listings" value={agency.draftListings} />
+        <AgencyMetric label="Live listings" value={agency.activeListings} onClick={() => onView('public')} testId={`button-view-live-listings-${agency.id}`} />
+        <AgencyMetric label="Draft listings" value={agency.draftListings} onClick={() => onView('draft')} testId={`button-view-draft-listings-${agency.id}`} />
         <AgencyMetric label="Total listings" value={agency.totalListings} />
         <AgencyMetric label="Leads" value={agency.totalLeads} icon={<BarChart3 className="h-3.5 w-3.5" />} />
       </div>
@@ -685,11 +685,35 @@ function AgencyCard({
   );
 }
 
-function AgencyMetric({ label, value, icon }: { label: string; value: number; icon?: React.ReactNode }) {
+function AgencyMetric({ label, value, icon, onClick, testId }: {
+  label: string;
+  value: number;
+  icon?: React.ReactNode;
+  onClick?: () => void;
+  testId?: string;
+}) {
+  const content = <>
+    <span className="flex items-center gap-1.5 text-muted-foreground">{icon}{label}</span>
+    <span className="mt-1 block font-semibold text-foreground">{value}</span>
+  </>;
+
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        aria-label={`View ${value} ${label.toLowerCase()}`}
+        className="rounded-md text-left text-sm transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      data-testid={testId ?? `button-view-${label.toLowerCase().replaceAll(' ', '-')}`}
+      >
+        {content}
+      </button>
+    );
+  }
+
   return (
     <div className="text-sm">
-      <span className="flex items-center gap-1.5 text-muted-foreground">{icon}{label}</span>
-      <span className="mt-1 block font-semibold text-foreground">{value}</span>
+      {content}
     </div>
   );
 }

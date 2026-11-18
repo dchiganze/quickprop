@@ -30,6 +30,12 @@ import { useToast } from '@/hooks/use-toast';
 
 type Props = { params: { id?: string } };
 type Tab = 'listings' | 'agents' | 'leads';
+type ListingFilter = 'all' | 'public' | 'draft';
+
+function initialListingFilter(): ListingFilter {
+  const status = new URLSearchParams(window.location.search).get('status');
+  return status === 'public' || status === 'draft' ? status : 'all';
+}
 
 const statusTone: Record<string, string> = {
   public: 'border-emerald-200 bg-emerald-50 text-emerald-800',
@@ -74,6 +80,7 @@ export default function AgencyDetail({ params }: Props) {
   const myBranchQuery = useGetAdminMyBranch();
   const setMyBranch = useSetAdminMyBranch();
   const [tab, setTab] = useState<Tab>('listings');
+  const [listingFilter, setListingFilter] = useState<ListingFilter>(initialListingFilter);
   const [search, setSearch] = useState('');
   const [branchSelection, setBranchSelection] = useState('');
 
@@ -110,7 +117,10 @@ export default function AgencyDetail({ params }: Props) {
 
   const searchTerm = search.trim().toLowerCase();
   const filteredListings = listings.filter((item) =>
-    !searchTerm || [item.reference, item.title, item.suburb, item.city, item.status].some((value) => value?.toLowerCase().includes(searchTerm))
+    (listingFilter === 'all' ||
+      (listingFilter === 'public' && item.status === 'public') ||
+      (listingFilter === 'draft' && (item.status === 'draft' || item.pipelineStage === 'draft'))) &&
+    (!searchTerm || [item.reference, item.title, item.suburb, item.city, item.status].some((value) => value?.toLowerCase().includes(searchTerm)))
   );
   const filteredAgents = scopedAgents.filter((agent) =>
     !searchTerm || [agent.name, agent.email, agent.phone, agent.branchName, agent.role].some((value) => value?.toLowerCase().includes(searchTerm))
@@ -280,9 +290,23 @@ export default function AgencyDetail({ params }: Props) {
             <h2 className="font-semibold">Agency records</h2>
             <p className="mt-0.5 text-xs text-muted-foreground">Live listings and drafts are linked by agency branch or assigned agent.</p>
           </div>
-          <div className="relative w-full sm:max-w-xs">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={`Search ${tab}…`} className="pl-9" data-testid="input-agency-record-search" />
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+            {tab === 'listings' && (
+              <Select value={listingFilter} onValueChange={(value) => setListingFilter(value as ListingFilter)}>
+                <SelectTrigger className="w-full sm:w-40" data-testid="select-agency-listing-status">
+                  <SelectValue placeholder="All listings" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All listings</SelectItem>
+                  <SelectItem value="public">Live listings</SelectItem>
+                  <SelectItem value="draft">Draft listings</SelectItem>
+                </SelectContent>
+              </Select>
+            )}
+            <div className="relative w-full sm:w-64">
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={`Search ${tab}…`} className="pl-9" data-testid="input-agency-record-search" />
+            </div>
           </div>
         </div>
         <div className="flex gap-1 border-b px-4 pt-3" role="tablist" aria-label="Agency records">
@@ -294,7 +318,7 @@ export default function AgencyDetail({ params }: Props) {
           <div className="p-5"><ErrorPanel title={`${tab[0].toUpperCase()}${tab.slice(1)} could not be loaded`} onRetry={() => void tabRefetch()} testId={`error-agency-${tab}`} /></div>
         ) : (
           <>
-             {tab === 'listings' && <ListingsTable items={filteredListings} branchNames={branchNames} agentBranchNames={agentBranchNames} />}
+              {tab === 'listings' && <ListingsTable items={filteredListings} branchNames={branchNames} agentBranchNames={agentBranchNames} filter={listingFilter} />}
             {tab === 'agents' && <AgentsTable items={filteredAgents} />}
             {tab === 'leads' && <LeadsTable items={filteredLeads} agentNames={agentNames} listings={listings} />}
           </>
@@ -335,10 +359,11 @@ function EmptyRows({ colSpan, title, detail, testId }: { colSpan: number; title:
   </td></tr>;
 }
 
-function ListingsTable({ items, branchNames, agentBranchNames }: {
+function ListingsTable({ items, branchNames, agentBranchNames, filter }: {
   items: Property[];
   branchNames: Map<number, string>;
   agentBranchNames: Map<number, string | null | undefined>;
+  filter: ListingFilter;
 }) {
   return <div className="overflow-x-auto">
     <table className="w-full min-w-[760px] text-sm">
@@ -346,7 +371,7 @@ function ListingsTable({ items, branchNames, agentBranchNames }: {
         <th className="px-4 py-3 font-medium">Reference</th><th className="px-4 py-3 font-medium">Listing</th><th className="px-4 py-3 font-medium">Location</th><th className="px-4 py-3 font-medium">Branch</th><th className="px-4 py-3 font-medium">Price</th><th className="px-4 py-3 font-medium">Status</th>
       </tr></thead>
       <tbody>
-        {items.length === 0 ? <EmptyRows colSpan={6} title="No listings for this agency" detail="Listings assigned to the agency’s branches will appear here." testId="empty-agency-listings" /> : items.map((item) => (
+        {items.length === 0 ? <EmptyRows colSpan={6} title={filter === 'all' ? 'No listings for this agency' : `No ${filter === 'public' ? 'live' : 'draft'} listings for this agency`} detail="Listings assigned to the agency’s branches will appear here." testId="empty-agency-listings" /> : items.map((item) => (
           <tr key={item.id} className="border-b last:border-0 hover:bg-muted/20" data-testid={`row-agency-listing-${item.id}`}>
             <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-muted-foreground">{item.reference}</td>
             <td className="max-w-[260px] px-4 py-3"><p className="truncate font-medium">{item.title}</p><p className="mt-0.5 text-xs capitalize text-muted-foreground">{item.listingType} · {item.propertyType.replaceAll('_', ' ')}</p></td>
