@@ -9,8 +9,8 @@ The Replit WhatsApp Business connection can send Graph API messages, but inbound
 
 **How to apply:** Keep WhatsApp routes fail-closed until the webhook secrets are configured. Use the connected integration for replies, the separate media token only for attachment downloads, and keep the Agent Network review-and-confirm step before saving any listing or buyer requirement.
 
-When checking a WABA's app subscription in Graph API Explorer, query `/{WABA_ID}/subscribed_apps` with the numeric WABA ID and no curly braces; do not substitute the phone-number ID.
+To subscribe the production app to a WABA, use Graph API Explorer with `POST /{WABA_ID}/subscribed_apps`. The numeric QuickProp ID in Business Settings → Messaging accounts is the WABA ID; a successful response is `{"success":true}`. The webhook's `messages` field must also be subscribed.
 
-**Why:** Graph API treats placeholder braces as literal parts of the object ID, which can produce an object-not-found error even when the user has full WABA access.
+**Why:** Meta's `subscribed_apps` edge is an action; GET is not the way to create the subscription, and the `selected_asset_id` in a Business Settings URL may not be the WABA ID.
 
-**How to apply:** If `/subscribed_apps` returns an object-not-found error, check the request path for leftover braces before changing permissions or tokens.
+**How to apply:** Confirm the account ID in Business Settings, use POST with a token that has `whatsapp_business_management` and WABA access, then test with a new inbound message. Avoid sharing access-token screenshots.
