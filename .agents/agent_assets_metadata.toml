@@ -659,3 +659,17 @@ mtime_ms = 1794907909440
 storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:cf900b3f-04ce-456b-888c-760ecb412036/4b78b83f-c4d5-44f7-bb79-2ac4dd0e995a/0b81de43-fab8-4686-9fed-229676356014"
 storage_version_token = "1794907928068805"
 content_type = "image/png"
+
+[[outputs]]
+id = "xb7cone8eqKuyW5Jy7S-B"
+uri = "file://generated-artifacts/quickprop-agent-expo-go-qr.png"
+type = "image"
+title = "QuickProp Agent Expo Go QR"
+description = "Fresh Expo tunnel QR code. Scan it with Expo Go on iOS or Android."
+logical_id = "08168a60-dbda-4888-a8a1-326c2e371517"
+content_hash = "sha256:29f8aec777ea361c6deb378af313ff33db39a84696c1fd6cac8a8b78bc1b3ba8"
+size = 554
+mtime_ms = 1795086918430
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:cf900b3f-04ce-456b-888c-760ecb412036/08168a60-dbda-4888-a8a1-326c2e371517/cf04146d-df17-4406-87ce-8d04e137d609"
+storage_version_token = "1795086929874434"
+content_type = "image/png"
