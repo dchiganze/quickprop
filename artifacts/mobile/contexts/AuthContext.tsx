@@ -206,8 +206,14 @@ async function clearLocalAccountData(userIdHint?: string): Promise<void> {
 }
 
 async function clearAccountSession(userIdHint?: string): Promise<void> {
-  await clearLocalAccountData(userIdHint);
+  // Remove the cached identity first so a cleanup failure cannot reopen the
+  // dashboard as a signed-in user on the next launch.
   await AsyncStorage.removeItem(AUTH_KEY);
+  try {
+    await clearLocalAccountData(userIdHint);
+  } finally {
+    await AsyncStorage.removeItem(AUTH_KEY);
+  }
 }
 
 function storedUserIdentity(serializedUser: string | null): string | null {
@@ -442,8 +448,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const logout = async () => {
-    await clearAccountSession(user?.id);
     setUser(null);
+    await clearAccountSession(user?.id);
   };
 
   const deleteAccount = async (password: string, confirmation: string) => {

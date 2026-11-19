@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
-import { router, Stack } from 'expo-router';
+import { Redirect, router, Stack, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { DataProvider } from '@/contexts/DataContext';
@@ -41,6 +41,8 @@ setAuthTokenGetter(getStoredAccessToken);
 function RootLayoutNav() {
   const { user, loading } = useAuth();
   const colors = useColors();
+  const segments = useSegments();
+  const firstSegment = segments[0];
 
   useEffect(() => {
     if (!supportsNativePush || Platform.OS === 'web') return;
@@ -80,6 +82,18 @@ function RootLayoutNav() {
     return <SplashScreenView />;
   }
 
+  const isPublicRoute = firstSegment === 'login'
+    || firstSegment === 'invite'
+    || firstSegment === 'public-listing';
+
+  if (!user && !isPublicRoute) {
+    return <Redirect href="/login" />;
+  }
+
+  if (user && firstSegment === 'login') {
+    return <Redirect href="/(tabs)" />;
+  }
+
   if (user) {
     return (
       <Stack screenOptions={{ headerShown: false }}>
@@ -101,6 +115,7 @@ function RootLayoutNav() {
           }}
         />
         <Stack.Screen name="listing/[id]" />
+        <Stack.Screen name="public-listing/[id]" />
         <Stack.Screen name="flyer-share/[id]" />
         <Stack.Screen name="task/[id]" />
         <Stack.Screen
@@ -122,6 +137,7 @@ function RootLayoutNav() {
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="login" />
       <Stack.Screen name="invite" />
+      <Stack.Screen name="public-listing/[id]" />
     </Stack>
   );
 }
