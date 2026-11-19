@@ -20,7 +20,7 @@ Do not infer a stalled Android build from an unchanged GitHub run timestamp or a
 ## Android version and track bookkeeping
 
 Persist the highest submitted Android version code as the source baseline after a successful submission; the CI increment only affects its temporary checkout.
-The latest confirmed Android Internal release is versionCode 39.
+The latest confirmed Android Internal release is versionCode 40; the successful build workflow persisted versionCode 40 to the release branch.
 
 **Why:** Reusing a stale baseline generates a version code Google Play has already consumed. Uploading a bundle to Internal also consumes its code; moving it to Production requires promotion rather than uploading it again.
 
