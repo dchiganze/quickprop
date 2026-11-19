@@ -242,9 +242,11 @@ import type {
   UserDeletionResult,
   UserInput,
   UserUpdate,
+  VerifyWhatsAppWebhookParams,
   Viewing,
   ViewingInput,
-  ViewingUpdate
+  ViewingUpdate,
+  WhatsAppWebhookPayload
 } from './api.schemas';
 
 import { customFetch } from '../custom-fetch';
@@ -622,6 +624,161 @@ export function useHealthCheck<TData = Awaited<ReturnType<typeof healthCheck>>, 
 
 
 
+
+export const getVerifyWhatsAppWebhookUrl = (params: VerifyWhatsAppWebhookParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/webhooks/whatsapp?${stringifiedParams}` : `/api/webhooks/whatsapp`
+}
+
+/**
+ * @summary Verify the WhatsApp Business webhook callback
+ */
+export const verifyWhatsAppWebhook = async (params: VerifyWhatsAppWebhookParams, options?: RequestInit): Promise<string> => {
+
+  return customFetch<string>(getVerifyWhatsAppWebhookUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getVerifyWhatsAppWebhookQueryKey = (params?: VerifyWhatsAppWebhookParams,) => {
+    return [
+    `/api/webhooks/whatsapp`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getVerifyWhatsAppWebhookQueryOptions = <TData = Awaited<ReturnType<typeof verifyWhatsAppWebhook>>, TError = ErrorType<void>>(params: VerifyWhatsAppWebhookParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof verifyWhatsAppWebhook>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getVerifyWhatsAppWebhookQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof verifyWhatsAppWebhook>>> = ({ signal }) => verifyWhatsAppWebhook(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof verifyWhatsAppWebhook>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type VerifyWhatsAppWebhookQueryResult = NonNullable<Awaited<ReturnType<typeof verifyWhatsAppWebhook>>>
+export type VerifyWhatsAppWebhookQueryError = ErrorType<void>
+
+
+/**
+ * @summary Verify the WhatsApp Business webhook callback
+ */
+
+export function useVerifyWhatsAppWebhook<TData = Awaited<ReturnType<typeof verifyWhatsAppWebhook>>, TError = ErrorType<void>>(
+ params: VerifyWhatsAppWebhookParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof verifyWhatsAppWebhook>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getVerifyWhatsAppWebhookQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getReceiveWhatsAppWebhookUrl = () => {
+
+
+
+
+  return `/api/webhooks/whatsapp`
+}
+
+/**
+ * @summary Receive signed WhatsApp Business message events
+ */
+export const receiveWhatsAppWebhook = async (whatsAppWebhookPayload: WhatsAppWebhookPayload, options?: RequestInit): Promise<void> => {
+
+  return customFetch<void>(getReceiveWhatsAppWebhookUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(whatsAppWebhookPayload)
+  }
+);}
+
+
+
+
+
+export const getReceiveWhatsAppWebhookMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof receiveWhatsAppWebhook>>, TError,{data: BodyType<WhatsAppWebhookPayload>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof receiveWhatsAppWebhook>>, TError,{data: BodyType<WhatsAppWebhookPayload>}, TContext> => {
+
+const mutationKey = ['receiveWhatsAppWebhook'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof receiveWhatsAppWebhook>>, {data: BodyType<WhatsAppWebhookPayload>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  receiveWhatsAppWebhook(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ReceiveWhatsAppWebhookMutationResult = NonNullable<Awaited<ReturnType<typeof receiveWhatsAppWebhook>>>
+    export type ReceiveWhatsAppWebhookMutationBody = BodyType<WhatsAppWebhookPayload>
+    export type ReceiveWhatsAppWebhookMutationError = ErrorType<void>
+
+    /**
+ * @summary Receive signed WhatsApp Business message events
+ */
+export const useReceiveWhatsAppWebhook = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof receiveWhatsAppWebhook>>, TError,{data: BodyType<WhatsAppWebhookPayload>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof receiveWhatsAppWebhook>>,
+        TError,
+        {data: BodyType<WhatsAppWebhookPayload>},
+        TContext
+      > => {
+      return useMutation(getReceiveWhatsAppWebhookMutationOptions(options));
+    }
 
 export const getGetStoredMediaUrlUrl = (params: GetStoredMediaUrlParams,) => {
   const normalizedParams = new URLSearchParams();

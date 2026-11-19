@@ -27,7 +27,7 @@ import {
   type AgentNetworkAttachment,
   type AgentNetworkExtraction,
 } from "@workspace/db";
-import { currentUser } from "./auth";
+import { currentUser, phoneDigits } from "./auth";
 import { getPrivateObjectDownloadUrl } from "./storage";
 import { extractAgentNetworkSubmission } from "../lib/agent-network-extraction";
 import {
@@ -265,6 +265,244 @@ function isValidRequirementData(data: Record<string, unknown>): string | null {
     return "The minimum budget cannot be greater than the maximum.";
   }
   return null;
+}
+
+export class AgentNetworkConfirmationError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "AgentNetworkConfirmationError";
+  }
+}
+
+export type ConfirmNetworkItemInput = {
+  itemIndex?: number;
+  recordType: "property" | "buyer_requirement";
+  data: Record<string, unknown>;
+  shareWithNetwork?: boolean;
+};
+
+export async function findActiveNetworkAgentByWhatsAppPhone(phone: string): Promise<UserForNetwork | null> {
+  const digits = phoneDigits(phone);
+  if (digits.length < 8) return null;
+  const candidates = await db.select().from(usersTable).where(and(
+    eq(usersTable.status, "active"),
+    inArray(usersTable.role, [...NETWORK_AGENT_ROLES]),
+  ));
+  const matches = candidates.filter((user) => phoneDigits(user.phone) === digits);
+  if (matches.length !== 1 || !(await activeNetworkAgentIds([matches[0]!.id])).has(matches[0]!.id)) {
+    return null;
+  }
+  const user = matches[0]!;
+  return user.branchId ? user : null;
+}
+
+export async function confirmAgentNetworkSubmissionForAgent(
+  user: UserForNetwork,
+  id: number,
+  input: ConfirmNetworkItemInput,
+) {
+  const itemIndex = input.itemIndex ?? 0;
+  if (!Number.isSafeInteger(itemIndex) || itemIndex < 0 || itemIndex > 39) {
+    throw new AgentNetworkConfirmationError(400, "Choose a valid extracted item.");
+  }
+  const validationError = input.recordType === "property"
+    ? isValidPropertyData(input.data)
+    : isValidRequirementData(input.data);
+  if (validationError) throw new AgentNetworkConfirmationError(400, validationError);
+
+  const result = await db.transaction(async (tx) => {
+    const [submission] = await tx.select().from(agentNetworkSubmissionsTable)
+      .where(and(
+        eq(agentNetworkSubmissionsTable.id, id),
+        eq(agentNetworkSubmissionsTable.agentId, user.id),
+      ))
+      .for("update");
+    if (!submission || submission.status === "cancelled") return null;
+    const extraction = submission.extraction as AgentNetworkExtraction | null;
+    const items = extraction?.items as SubmissionItem[] | undefined;
+    const item = items?.[itemIndex];
+    if (!item || (item.intent !== "unknown" && item.intent !== input.recordType)) {
+      return { invalidItem: true as const };
+    }
+    if (item.reviewStatus === "confirmed" && item.recordId) {
+      return {
+        submission,
+        recordType: item.recordType ?? input.recordType,
+        recordId: item.recordId,
+        matches: [],
+        idempotent: true,
+      };
+    }
+
+    let recordId: number;
+    let matches: typeof agentNetworkMatchesTable.$inferSelect[] = [];
+    if (input.recordType === "property") {
+      if (!user.branchId) return { missingBranch: true as const };
+      const photos = photoPaths(submission.attachments, input.data.photos);
+      const [created] = await tx.insert(propertiesTable).values({
+        reference: `pending-${randomUUID()}`,
+        title: textValue(input.data.title, 160)!,
+        description: textValue(input.data.description, 5000),
+        propertyType: textValue(input.data.propertyType, 80)!,
+        listingType: input.data.listingType === "rent" ? "rent" : "sale",
+        status: "draft",
+        pipelineStage: "draft",
+        availabilityStatus: "available",
+        price: numberValue(input.data.price)!,
+        currency: (textValue(input.data.currency, 3) ?? "USD").toUpperCase(),
+        suburb: textValue(input.data.suburb, 120)!,
+        city: textValue(input.data.city, 120)!,
+        bedrooms: integerValue(input.data.bedrooms),
+        bathrooms: integerValue(input.data.bathrooms),
+        parking: integerValue(input.data.parking),
+        landSize: numberValue(input.data.landSize),
+        buildingSize: numberValue(input.data.buildingSize),
+        features: stringArray(input.data.features),
+        photos,
+        coverImage: photos[0] ?? null,
+        agentId: user.id,
+        branchId: user.branchId,
+        networkEnabled: input.shareWithNetwork ?? false,
+        updatedAt: new Date(),
+      }).returning();
+      const reference = `QP-${String(created.id).padStart(4, "0")}`;
+      const [withReference] = await tx.update(propertiesTable).set({ reference })
+        .where(eq(propertiesTable.id, created.id)).returning();
+      recordId = created.id;
+      item.recordType = "property";
+      item.intent = "property";
+      item.recordId = recordId;
+      item.reviewStatus = "confirmed";
+      item.networkEnabled = withReference.networkEnabled;
+      extraction!.items[itemIndex] = item;
+      const allReviewed = extraction!.items.every((entry) => entry.reviewStatus !== "needs_review");
+      const [updated] = await tx.update(agentNetworkSubmissionsTable).set({
+        extraction,
+        status: allReviewed ? "confirmed" : "needs_review",
+        propertyId: withReference.id,
+        confirmedAt: allReviewed ? new Date() : null,
+        updatedAt: new Date(),
+      }).where(eq(agentNetworkSubmissionsTable.id, id)).returning();
+      return {
+        submission: updated,
+        recordType: "property" as const,
+        recordId,
+        matches,
+        networkEnabled: withReference.networkEnabled,
+      };
+    }
+
+    const [requirement] = await tx.insert(agentNetworkRequirementsTable).values({
+      agentId: user.id,
+      branchId: user.branchId,
+      sourceSubmissionId: submission.id,
+      buyerName: textValue(input.data.buyerName, 160),
+      phone: textValue(input.data.phone, 80),
+      email: textValue(input.data.email, 254),
+      requestText: submission.sourceText || JSON.stringify(input.data),
+      propertyType: textValue(input.data.propertyType, 80),
+      listingType: input.data.listingType === "rent" ? "rent" : "sale",
+      budgetMin: numberValue(input.data.budgetMin),
+      budgetMax: numberValue(input.data.budgetMax),
+      currency: (textValue(input.data.currency, 3) ?? "USD").toUpperCase(),
+      areas: stringArray(input.data.areas),
+      bedroomsMin: integerValue(input.data.bedroomsMin),
+      bedroomsMax: integerValue(input.data.bedroomsMax),
+      requiredFeatures: stringArray(input.data.requiredFeatures),
+      preferredFeatures: stringArray(input.data.preferredFeatures),
+      otherPreferences: stringArray(input.data.otherPreferences),
+      financing: textValue(input.data.financing, 120),
+      urgency: textValue(input.data.urgency, 120),
+    }).returning();
+    recordId = requirement.id;
+    item.recordType = "buyer_requirement";
+    item.intent = "buyer_requirement";
+    item.recordId = recordId;
+    item.reviewStatus = "confirmed";
+    extraction!.items[itemIndex] = item;
+    const allReviewed = extraction!.items.every((entry) => entry.reviewStatus !== "needs_review");
+    const [updated] = await tx.update(agentNetworkSubmissionsTable).set({
+      extraction,
+      status: allReviewed ? "confirmed" : "needs_review",
+      requirementId: requirement.id,
+      confirmedAt: allReviewed ? new Date() : null,
+      updatedAt: new Date(),
+    }).where(eq(agentNetworkSubmissionsTable.id, id)).returning();
+    return {
+      submission: updated,
+      recordType: "buyer_requirement" as const,
+      recordId,
+      matches,
+      requirement,
+    };
+  });
+
+  if (!result) throw new AgentNetworkConfirmationError(404, "Submission not found for this agent.");
+  if ("invalidItem" in result) {
+    throw new AgentNetworkConfirmationError(400, "This item needs clarification before it can be saved.");
+  }
+  if ("missingBranch" in result) {
+    throw new AgentNetworkConfirmationError(409, "Assign this agent to an active agency branch before saving a listing.");
+  }
+  if (!result.idempotent && result.recordType === "property" && "networkEnabled" in result && result.networkEnabled) {
+    const [property] = await db.select().from(propertiesTable).where(eq(propertiesTable.id, result.recordId));
+    if (property) result.matches = await createNetworkMatchesForListing(property);
+  }
+  if (
+    !result.idempotent &&
+    result.recordType === "buyer_requirement" &&
+    "requirement" in result &&
+    result.requirement
+  ) {
+    result.matches = await createNetworkMatchesForRequirement(result.requirement);
+  }
+  await logAudit(
+    "agent_network_submission_confirmed",
+    result.recordType === "property" ? "property" : "agent_network_requirement",
+    result.recordId,
+    `Confirmed an Agent Network ${result.recordType === "property" ? "listing" : "buyer requirement"}`,
+    user.id,
+    user.name,
+  );
+  return ConfirmAgentNetworkSubmissionResponse.parse(jsonify({
+    submission: result.submission,
+    recordType: result.recordType,
+    recordId: result.recordId,
+    matches: await networkMatchViews(user).then((views) => {
+      const matchedIds = (result.matches as Array<{ id: number }>).map((match) => match.id);
+      return views.filter((view) => matchedIds.includes(view.id));
+    }),
+  }));
+}
+
+export async function cancelAgentNetworkSubmissionForAgent(user: UserForNetwork, id: number) {
+  return db.transaction(async (tx) => {
+    const [submission] = await tx.select().from(agentNetworkSubmissionsTable)
+      .where(and(
+        eq(agentNetworkSubmissionsTable.id, id),
+        eq(agentNetworkSubmissionsTable.agentId, user.id),
+        inArray(agentNetworkSubmissionsTable.status, ["needs_review", "failed"]),
+      ))
+      .for("update");
+    if (!submission) return null;
+    const extraction = submission.extraction as AgentNetworkExtraction | null;
+    if (extraction?.items) {
+      extraction.items = extraction.items.map((item) => item.reviewStatus === "needs_review"
+        ? { ...item, reviewStatus: "skipped" }
+        : item);
+    }
+    const hasConfirmedRecord = extraction?.items.some((item) => item.reviewStatus === "confirmed") ?? false;
+    const [updated] = await tx.update(agentNetworkSubmissionsTable).set({
+      extraction,
+      status: hasConfirmedRecord ? "confirmed" : "cancelled",
+      confirmedAt: hasConfirmedRecord ? new Date() : null,
+      updatedAt: new Date(),
+    }).where(eq(agentNetworkSubmissionsTable.id, id)).returning();
+    return updated;
+  });
 }
 
 async function networkMatchViews(user: UserForNetwork) {
@@ -507,182 +745,18 @@ router.post("/agent-network/submissions/:id/confirm", async (req, res): Promise<
     sendError(res, 400, "Review the extracted details and try again.");
     return;
   }
-  const itemIndex = parsed.success ? parsed.data.itemIndex ?? 0 : -1;
-  if (!Number.isSafeInteger(itemIndex) || itemIndex < 0 || itemIndex > 39) {
-    sendError(res, 400, "Choose a valid extracted item.");
-    return;
-  }
-  const data = parsed.data.data as Record<string, unknown>;
-  const validationError = parsed.data.recordType === "property"
-    ? isValidPropertyData(data)
-    : isValidRequirementData(data);
-  if (validationError) {
-    sendError(res, 400, validationError);
-    return;
-  }
-
   try {
-    const result = await db.transaction(async (tx) => {
-      const [submission] = await tx.select().from(agentNetworkSubmissionsTable)
-        .where(and(
-          eq(agentNetworkSubmissionsTable.id, id),
-          eq(agentNetworkSubmissionsTable.agentId, user.id),
-        ))
-        .for("update");
-      if (!submission || submission.status === "cancelled") return null;
-      const extraction = submission.extraction as AgentNetworkExtraction | null;
-      const items = extraction?.items as SubmissionItem[] | undefined;
-      const item = items?.[itemIndex];
-      if (!item || (item.intent !== "unknown" && item.intent !== parsed.data.recordType)) {
-        return { invalidItem: true as const };
-      }
-      if (item.reviewStatus === "confirmed" && item.recordId) {
-        return {
-          submission,
-          recordType: item.recordType ?? parsed.data.recordType,
-          recordId: item.recordId,
-          matches: [],
-          idempotent: true,
-        };
-      }
-
-      let recordId: number;
-      let matches: typeof agentNetworkMatchesTable.$inferSelect[] = [];
-      if (parsed.data.recordType === "property") {
-        if (!user.branchId) return { missingBranch: true as const };
-        const photos = photoPaths(submission.attachments, data.photos);
-        const [created] = await tx.insert(propertiesTable).values({
-          reference: `pending-${randomUUID()}`,
-          title: textValue(data.title, 160)!,
-          description: textValue(data.description, 5000),
-          propertyType: textValue(data.propertyType, 80)!,
-          listingType: data.listingType === "rent" ? "rent" : "sale",
-          status: "draft",
-          pipelineStage: "draft",
-          availabilityStatus: "available",
-          price: numberValue(data.price)!,
-          currency: (textValue(data.currency, 3) ?? "USD").toUpperCase(),
-          suburb: textValue(data.suburb, 120)!,
-          city: textValue(data.city, 120)!,
-          bedrooms: integerValue(data.bedrooms),
-          bathrooms: integerValue(data.bathrooms),
-          parking: integerValue(data.parking),
-          landSize: numberValue(data.landSize),
-          buildingSize: numberValue(data.buildingSize),
-          features: stringArray(data.features),
-          photos,
-          coverImage: photos[0] ?? null,
-          agentId: user.id,
-          branchId: user.branchId,
-          networkEnabled: parsed.data.shareWithNetwork ?? false,
-          updatedAt: new Date(),
-        }).returning();
-        const reference = `QP-${String(created.id).padStart(4, "0")}`;
-        const [withReference] = await tx.update(propertiesTable).set({ reference })
-          .where(eq(propertiesTable.id, created.id)).returning();
-        recordId = created.id;
-        if (parsed.data.shareWithNetwork) {
-          // Matching is calculated after the submission transaction commits.
-          matches = [];
-        }
-        item.recordType = "property";
-        item.intent = "property";
-        item.recordId = recordId;
-        item.reviewStatus = "confirmed";
-        item.networkEnabled = withReference.networkEnabled;
-        extraction!.items[itemIndex] = item;
-        const allReviewed = extraction!.items.every((entry) => entry.reviewStatus !== "needs_review");
-        const [updated] = await tx.update(agentNetworkSubmissionsTable).set({
-          extraction,
-          status: allReviewed ? "confirmed" : "needs_review",
-          propertyId: withReference.id,
-          confirmedAt: allReviewed ? new Date() : null,
-          updatedAt: new Date(),
-        }).where(eq(agentNetworkSubmissionsTable.id, id)).returning();
-        return { submission: updated, recordType: "property" as const, recordId, matches, networkEnabled: withReference.networkEnabled };
-      }
-
-      const [requirement] = await tx.insert(agentNetworkRequirementsTable).values({
-        agentId: user.id,
-        branchId: user.branchId,
-        sourceSubmissionId: submission.id,
-        buyerName: textValue(data.buyerName, 160),
-        phone: textValue(data.phone, 80),
-        email: textValue(data.email, 254),
-        requestText: submission.sourceText || JSON.stringify(data),
-        propertyType: textValue(data.propertyType, 80),
-        listingType: data.listingType === "rent" ? "rent" : "sale",
-        budgetMin: numberValue(data.budgetMin),
-        budgetMax: numberValue(data.budgetMax),
-        currency: (textValue(data.currency, 3) ?? "USD").toUpperCase(),
-        areas: stringArray(data.areas),
-        bedroomsMin: integerValue(data.bedroomsMin),
-        bedroomsMax: integerValue(data.bedroomsMax),
-        requiredFeatures: stringArray(data.requiredFeatures),
-        preferredFeatures: stringArray(data.preferredFeatures),
-        otherPreferences: stringArray(data.otherPreferences),
-        financing: textValue(data.financing, 120),
-        urgency: textValue(data.urgency, 120),
-      }).returning();
-      recordId = requirement.id;
-      item.recordType = "buyer_requirement";
-      item.intent = "buyer_requirement";
-      item.recordId = recordId;
-      item.reviewStatus = "confirmed";
-      extraction!.items[itemIndex] = item;
-      const allReviewed = extraction!.items.every((entry) => entry.reviewStatus !== "needs_review");
-      const [updated] = await tx.update(agentNetworkSubmissionsTable).set({
-        extraction,
-        status: allReviewed ? "confirmed" : "needs_review",
-        requirementId: requirement.id,
-        confirmedAt: allReviewed ? new Date() : null,
-        updatedAt: new Date(),
-      }).where(eq(agentNetworkSubmissionsTable.id, id)).returning();
-      return { submission: updated, recordType: "buyer_requirement" as const, recordId, matches, requirement };
-    });
-
-    if (!result) {
-      sendError(res, 404, "Submission not found for this agent.");
-      return;
-    }
-    if ("invalidItem" in result) {
-      sendError(res, 400, "This item needs clarification before it can be saved.");
-      return;
-    }
-    if ("missingBranch" in result) {
-      sendError(res, 409, "Assign this agent to an active agency branch before saving a listing.");
-      return;
-    }
-    if (!result.idempotent && result.recordType === "property" && "networkEnabled" in result && result.networkEnabled) {
-      const [property] = await db.select().from(propertiesTable).where(eq(propertiesTable.id, result.recordId));
-      if (property) result.matches = await createNetworkMatchesForListing(property);
-    }
-    if (
-      !result.idempotent &&
-      result.recordType === "buyer_requirement" &&
-      "requirement" in result &&
-      result.requirement
-    ) {
-      result.matches = await createNetworkMatchesForRequirement(result.requirement);
-    }
-    await logAudit(
-      "agent_network_submission_confirmed",
-      result.recordType === "property" ? "property" : "agent_network_requirement",
-      result.recordId,
-      `Confirmed an Agent Network ${result.recordType === "property" ? "listing" : "buyer requirement"}`,
-      user.id,
-      user.name,
-    );
-    res.json(ConfirmAgentNetworkSubmissionResponse.parse(jsonify({
-      submission: result.submission,
-      recordType: result.recordType,
-      recordId: result.recordId,
-      matches: await networkMatchViews(user).then((views) => {
-        const matchedIds = (result.matches as Array<{ id: number }>).map((match) => match.id);
-        return views.filter((view) => matchedIds.includes(view.id));
-      }),
-    })));
+    res.json(await confirmAgentNetworkSubmissionForAgent(user, id, {
+      itemIndex: parsed.data.itemIndex,
+      recordType: parsed.data.recordType,
+      data: parsed.data.data as Record<string, unknown>,
+      shareWithNetwork: parsed.data.shareWithNetwork,
+    }));
   } catch (error) {
+    if (error instanceof AgentNetworkConfirmationError) {
+      sendError(res, error.status, error.message);
+      return;
+    }
     req.log.error({ err: error, userId: user.id, submissionId: id }, "Agent Network confirmation failed");
     sendError(res, 500, "Could not save this reviewed item. Nothing was confirmed; please try again.");
   }
@@ -692,30 +766,7 @@ router.post("/agent-network/submissions/:id/cancel", async (req, res): Promise<v
   const user = await getNetworkUser(req, res);
   if (!user) return;
   const id = Number(req.params.id);
-  const row = await db.transaction(async (tx) => {
-    const [submission] = await tx.select().from(agentNetworkSubmissionsTable)
-      .where(and(
-        eq(agentNetworkSubmissionsTable.id, id),
-        eq(agentNetworkSubmissionsTable.agentId, user.id),
-        inArray(agentNetworkSubmissionsTable.status, ["needs_review", "failed"]),
-      ))
-      .for("update");
-    if (!submission) return null;
-    const extraction = submission.extraction as AgentNetworkExtraction | null;
-    if (extraction?.items) {
-      extraction.items = extraction.items.map((item) => item.reviewStatus === "needs_review"
-        ? { ...item, reviewStatus: "skipped" }
-        : item);
-    }
-    const hasConfirmedRecord = extraction?.items.some((item) => item.reviewStatus === "confirmed") ?? false;
-    const [updated] = await tx.update(agentNetworkSubmissionsTable).set({
-      extraction,
-      status: hasConfirmedRecord ? "confirmed" : "cancelled",
-      confirmedAt: hasConfirmedRecord ? new Date() : null,
-      updatedAt: new Date(),
-    }).where(eq(agentNetworkSubmissionsTable.id, id)).returning();
-    return updated;
-  });
+  const row = await cancelAgentNetworkSubmissionForAgent(user, id);
   if (!row) {
     sendError(res, 404, "Submission not found or already confirmed.");
     return;

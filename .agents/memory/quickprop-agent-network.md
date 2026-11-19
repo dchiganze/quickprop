@@ -1,10 +1,10 @@
 ---
 name: QuickProp Agent Network
-description: User plans to connect WhatsApp Business after the simulator and matching flow are built.
+description: WhatsApp Business is connected; live bot messaging still depends on Meta webhook configuration.
 ---
 
-Live WhatsApp Business connection and message delivery are deferred until the user connects the account.
+The Replit WhatsApp Business connection can send Graph API messages, but inbound delivery requires a public Meta webhook verified with the Meta App Secret and a shared verification token. Downloading inbound media from Meta's Lookaside host also requires a server-side WhatsApp media access token; the connector proxy does not fetch those file bytes.
 
-**Why:** the user said they will connect WhatsApp Business later.
+**Why:** Meta sends inbound messages only to a configured webhook, signs them with the app secret, and requires an access token to download media. The connected integration alone does not complete those inbound steps.
 
-**How to apply:** Keep intake and matching usable through the development simulator without implying live WhatsApp is active. Add provider webhooks and delivery only after the user says the connection is ready.
+**How to apply:** Keep WhatsApp routes fail-closed until the webhook secrets are configured. Use the connected integration for replies, the separate media token only for attachment downloads, and keep the Agent Network review-and-confirm step before saving any listing or buyer requirement.

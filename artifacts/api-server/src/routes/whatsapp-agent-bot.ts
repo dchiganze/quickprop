@@ -1,0 +1,168 @@
+import { and, eq } from "drizzle-orm";
+import { Router, type IRouter, type Request, type Response } from "express";
+import {
+  agentNetworkWhatsAppEventsTable,
+  db,
+} from "@workspace/db";
+import { phoneDigits } from "./auth";
+import { sendWhatsAppText } from "../lib/whatsapp-agent-media";
+import {
+  processWhatsAppAgentMessage,
+  replyForSavedWhatsAppSubmission,
+} from "../lib/whatsapp-agent-flow";
+import {
+  extractWhatsAppMessages,
+  verifyMetaWebhookSignature,
+  type WhatsAppIncomingMessage,
+} from "../lib/agent-network-whatsapp";
+
+const router: IRouter = Router();
+const CLAIM_RECOVERY_MS = 5 * 60 * 1000;
+
+type MessageClaim =
+  | { state: "claimed"; submissionId?: number }
+  | { state: "processed" }
+  | { state: "busy" };
+
+async function claimMessage(messageId: string): Promise<MessageClaim> {
+  return db.transaction(async (tx) => {
+    const [created] = await tx.insert(agentNetworkWhatsAppEventsTable)
+      .values({ messageId, status: "processing" })
+      .onConflictDoNothing()
+      .returning();
+    if (created) return { state: "claimed" };
+
+    const [existing] = await tx.select().from(agentNetworkWhatsAppEventsTable)
+      .where(eq(agentNetworkWhatsAppEventsTable.messageId, messageId))
+      .for("update");
+    if (!existing || existing.status === "processed") return { state: "processed" };
+    const isStale = Date.now() - existing.updatedAt.getTime() > CLAIM_RECOVERY_MS;
+    if (existing.status === "processing" && !isStale) return { state: "busy" };
+
+    await tx.update(agentNetworkWhatsAppEventsTable).set({
+      status: "processing",
+      updatedAt: new Date(),
+    }).where(eq(agentNetworkWhatsAppEventsTable.messageId, messageId));
+    return {
+      state: "claimed",
+      ...(existing.submissionId ? { submissionId: existing.submissionId } : {}),
+    };
+  });
+}
+
+async function finishMessage(
+  messageId: string,
+  status: "processing" | "processed" | "failed",
+  submissionId?: number,
+): Promise<void> {
+  await db.update(agentNetworkWhatsAppEventsTable).set({
+    status,
+    ...(submissionId ? { submissionId } : {}),
+    updatedAt: new Date(),
+  }).where(eq(agentNetworkWhatsAppEventsTable.messageId, messageId));
+}
+
+function phoneNumberIdForMessage(payload: unknown, messageId: string): string {
+  if (typeof payload !== "object" || payload === null || !("entry" in payload) || !Array.isArray(payload.entry)) {
+    return "";
+  }
+  for (const entry of payload.entry) {
+    if (typeof entry !== "object" || entry === null || !("changes" in entry) || !Array.isArray(entry.changes)) continue;
+    for (const change of entry.changes) {
+      if (typeof change !== "object" || change === null || !("value" in change)) continue;
+      const value = change.value;
+      if (typeof value !== "object" || value === null || !("messages" in value) || !Array.isArray(value.messages)) continue;
+      const incomingMessages: unknown[] = value.messages;
+      if (!incomingMessages.some((candidate: unknown) => (
+        typeof candidate === "object" && candidate !== null && "id" in candidate && candidate.id === messageId
+      ))) continue;
+      if ("metadata" in value && typeof value.metadata === "object" && value.metadata !== null
+        && "phone_number_id" in value.metadata && typeof value.metadata.phone_number_id === "string") {
+        return value.metadata.phone_number_id;
+      }
+    }
+  }
+  return "";
+}
+
+async function processWebhookPayload(payload: unknown, req: Request): Promise<void> {
+  const messages: WhatsAppIncomingMessage[] = extractWhatsAppMessages(payload);
+  for (const message of messages) {
+    const claimed = await claimMessage(message.id);
+    if (claimed.state === "processed") continue;
+    if (claimed.state === "busy") throw new Error("A duplicate WhatsApp event is still being processed.");
+    try {
+      const phoneNumberId = phoneNumberIdForMessage(payload, message.id);
+      if (!phoneNumberId) {
+        await finishMessage(message.id, "processed");
+        continue;
+      }
+      const processed = claimed.submissionId
+        ? await replyForSavedWhatsAppSubmission(message, claimed.submissionId)
+        : await processWhatsAppAgentMessage(message, phoneNumberId);
+      if (processed?.submissionId) {
+        await finishMessage(message.id, "processing", processed.submissionId);
+      }
+      if (processed?.reply && message.from) {
+        await sendWhatsAppText(phoneNumberId, phoneDigits(message.from), processed.reply);
+      }
+      await finishMessage(message.id, "processed", processed?.submissionId);
+    } catch (error) {
+      await finishMessage(message.id, "failed");
+      req.log.error({
+        messageId: message.id,
+        errorName: error instanceof Error ? error.name : "UnknownError",
+      }, "WhatsApp Agent Network message processing failed");
+      throw error;
+    }
+  }
+}
+
+router.get("/webhooks/whatsapp", (req: Request, res: Response): void => {
+  const verifyToken = process.env.WHATSAPP_WEBHOOK_VERIFY_TOKEN;
+  if (!verifyToken) {
+    res.status(503).send("WhatsApp webhook verification is not configured.");
+    return;
+  }
+  const mode = req.query["hub.mode"];
+  const token = req.query["hub.verify_token"];
+  const challenge = req.query["hub.challenge"];
+  if (mode !== "subscribe" || token !== verifyToken || typeof challenge !== "string") {
+    res.sendStatus(403);
+    return;
+  }
+  res.status(200).type("text/plain").send(challenge);
+});
+
+router.post("/webhooks/whatsapp", async (req: Request, res: Response): Promise<void> => {
+  const appSecret = process.env.META_APP_SECRET;
+  if (!appSecret) {
+    res.status(503).json({ error: "WhatsApp webhook signature verification is not configured." });
+    return;
+  }
+  if (!Buffer.isBuffer(req.body)) {
+    res.status(400).json({ error: "Expected a raw webhook request body." });
+    return;
+  }
+  const signature = req.get("x-hub-signature-256");
+  if (!verifyMetaWebhookSignature(req.body, signature, appSecret)) {
+    res.sendStatus(401);
+    return;
+  }
+
+  let payload: unknown;
+  try {
+    payload = JSON.parse(req.body.toString("utf8"));
+  } catch {
+    res.status(400).json({ error: "Invalid webhook JSON." });
+    return;
+  }
+  try {
+    await processWebhookPayload(payload, req);
+    res.sendStatus(200);
+  } catch {
+    res.status(503).json({ error: "Message processing is temporarily unavailable." });
+  }
+});
+
+export default router;

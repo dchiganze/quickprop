@@ -5,6 +5,8 @@
  * QuickProp Office API
  * OpenAPI spec version: 0.1.0
  */
+export interface WhatsAppWebhookPayload { [key: string]: unknown }
+
 export interface StoredMediaUrl {
   url: string;
   expiresAt: string;
@@ -3552,6 +3554,12 @@ export interface AgentNetworkSharingResult {
   networkEnabled: boolean;
   matches: AgentNetworkMatch[];
 }
+
+export type VerifyWhatsAppWebhookParams = {
+'hub.mode': string;
+'hub.verify_token': string;
+'hub.challenge': string;
+};
 
 export type GetStoredMediaUrlParams = {
 objectPath: string;

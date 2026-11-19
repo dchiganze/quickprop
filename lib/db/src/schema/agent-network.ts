@@ -49,6 +49,16 @@ export const agentNetworkSubmissionsTable = pgTable("agent_network_submissions",
   index("agent_network_submissions_agent_created_idx").on(table.agentId, table.createdAt.desc()),
 ]);
 
+export const agentNetworkWhatsAppEventsTable = pgTable("agent_network_whatsapp_events", {
+  messageId: text("message_id").primaryKey(),
+  status: text("status").notNull().default("processing"),
+  submissionId: integer("submission_id").references(() => agentNetworkSubmissionsTable.id),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (table) => [
+  index("agent_network_whatsapp_events_status_updated_idx").on(table.status, table.updatedAt),
+]);
+
 export const agentNetworkRequirementsTable = pgTable("agent_network_requirements", {
   id: serial("id").primaryKey(),
   agentId: integer("agent_id").notNull().references(() => usersTable.id),

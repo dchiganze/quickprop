@@ -124,6 +124,30 @@ export const HealthCheckResponse = zod.object({
 
 
 /**
+ * @summary Verify the WhatsApp Business webhook callback
+ */
+export const VerifyWhatsAppWebhookQueryParams = zod.object({
+  "hub.mode": zod.coerce.string(),
+  "hub.verify_token": zod.coerce.string(),
+  "hub.challenge": zod.coerce.string()
+})
+
+export const VerifyWhatsAppWebhookResponse = zod.string()
+
+
+/**
+ * @summary Receive signed WhatsApp Business message events
+ */
+export const ReceiveWhatsAppWebhookHeader = zod.object({
+  "X-Hub-Signature-256": zod.string()
+})
+
+export const ReceiveWhatsAppWebhookBody = zod.record(zod.string(), zod.unknown())
+
+export const ReceiveWhatsAppWebhookResponse = zod.unknown()
+
+
+/**
  * @summary Resolve a stored photo or video to a short-lived authorised URL
  */
 export const GetStoredMediaUrlQueryParams = zod.object({

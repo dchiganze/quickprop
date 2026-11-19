@@ -340,6 +340,8 @@ export * from './user';
 export * from './userDeletionResult';
 export * from './userInput';
 export * from './userUpdate';
+export * from './verifyWhatsAppWebhookParams';
 export * from './viewing';
 export * from './viewingInput';
 export * from './viewingUpdate';
+export * from './whatsAppWebhookPayload';

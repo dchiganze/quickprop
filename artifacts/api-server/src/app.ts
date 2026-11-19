@@ -28,6 +28,11 @@ app.use(
 );
 app.use(cors());
 app.use(cookieParser());
+// Preserve the exact Meta webhook bytes for X-Hub-Signature-256 validation.
+app.use(
+  "/api/webhooks/whatsapp",
+  express.raw({ type: "application/json", limit: "1mb" }),
+);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 

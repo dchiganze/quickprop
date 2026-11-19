@@ -25,6 +25,7 @@ import passkeysRouter from "./passkeys";
 import agentSalesRouter from "./agent-sales";
 import agentSearchAlertsRouter from "./agent-search-alerts";
 import agentNetworkRouter from "./agent-network";
+import whatsappAgentBotRouter from "./whatsapp-agent-bot";
 import saleConfirmationsRouter from "./sale-confirmations";
 
 const router: IRouter = Router();
@@ -47,6 +48,7 @@ router.use(shareRouter);
 // Signed server-to-server publication requests from the development Office
 // app are handled before the normal user-authenticated business routes.
 router.use(publicationSyncRouter);
+router.use(whatsappAgentBotRouter);
 // All business routes below require a logged-in user.
 router.use(requireAuth);
 router.use(agentSearchAlertsRouter);

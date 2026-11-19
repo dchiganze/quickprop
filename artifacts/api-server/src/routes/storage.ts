@@ -58,6 +58,31 @@ export async function getPrivateObjectDownloadUrl(objectPath: string): Promise<s
   return signedObjectUrl(objectName, "GET");
 }
 
+export async function storePrivateUploadForAgent(
+  agentId: number,
+  fileName: string,
+  contentType: string,
+  bytes: Buffer,
+): Promise<string> {
+  if (!Number.isSafeInteger(agentId) || agentId < 1 || bytes.byteLength < 1) {
+    throw new Error("Invalid private upload.");
+  }
+  const extension = fileName.split(".").pop()?.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 8);
+  if (!extension || !/^[a-z0-9]{1,8}$/.test(extension)) {
+    throw new Error("Unsupported attachment file name.");
+  }
+  const objectName = `uploads/${agentId}/${randomUUID()}.${extension}`;
+  const uploadUrl = await signedObjectUrl(objectName, "PUT");
+  const response = await fetch(uploadUrl, {
+    method: "PUT",
+    headers: { "Content-Type": contentType },
+    body: new Uint8Array(bytes),
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) throw new Error(`Could not store attachment (${response.status}).`);
+  return `/objects/${objectName}`;
+}
+
 async function canReadStoredMedia(req: Request, objectName: string): Promise<boolean> {
   const mediaUrlSuffix = `/api/storage/objects/${objectName}`;
   const [publicProperty] = await db
