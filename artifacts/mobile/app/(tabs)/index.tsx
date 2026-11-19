@@ -15,8 +15,10 @@ import { PropertyCard } from '@/components/PropertyCard';
 import { ListingImage } from '@/components/ListingImage';
 import { useMatchNotifications } from '@/hooks/useMatchNotifications';
 import {
+  getGetAdminAgencySettingsQueryKey,
   getGetAgentContactsQueryKey,
   getGetAgencyPropertiesQueryKey,
+  useGetAdminAgencySettings,
   useGetAgentContacts,
   useGetAgencyProperties,
 } from '@workspace/api-client-react';
@@ -35,7 +37,20 @@ export default function DashboardScreen() {
   });
   const agencyName = agencyQuery.data?.agencyName?.trim()
     || (user?.agency && user.agency !== 'QuickProp' ? user.agency.trim() : '');
-  const agencyLogoUrl = agencyQuery.data?.agencyLogoUrl?.trim() || null;
+  const agencySettingsQuery = useGetAdminAgencySettings({
+    query: {
+      enabled: !authLoading && Boolean(user?.id),
+      queryKey: getGetAdminAgencySettingsQueryKey(),
+    },
+  });
+  const savedAgencySettings = agencySettingsQuery.data;
+  const savedSettingsMatchAgency = Boolean(
+    agencyName
+      && savedAgencySettings?.agencyName.trim().toLocaleLowerCase() === agencyName.toLocaleLowerCase(),
+  );
+  const agencyLogoUrl = agencyQuery.data?.agencyLogoUrl?.trim()
+    || (savedSettingsMatchAgency ? savedAgencySettings?.logoUrl?.trim() : '')
+    || null;
   const remoteAgentId = user?.id && /^\d+$/.test(user.id) ? user.id : null;
   const agentContactsEnabled = !authLoading && remoteAgentId !== null;
   const { data: sellers } = useGetAgentContacts(
