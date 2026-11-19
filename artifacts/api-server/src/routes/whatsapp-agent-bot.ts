@@ -95,8 +95,9 @@ async function processWebhookPayload(payload: unknown, req: Request): Promise<vo
     if (claimed.state === "processed") continue;
     if (claimed.state === "busy") throw new Error("A duplicate WhatsApp event is still being processed.");
     let stage = "resolve_phone_number";
+    let phoneNumberId = "";
     try {
-      const phoneNumberId = phoneNumberIdForMessage(payload, message.id);
+      phoneNumberId = phoneNumberIdForMessage(payload, message.id);
       if (!phoneNumberId) {
         await finishMessage(message.id, "processed");
         continue;
