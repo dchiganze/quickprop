@@ -18,6 +18,8 @@ import {
 
 const router: IRouter = Router();
 const CLAIM_RECOVERY_MS = 5 * 60 * 1000;
+const PROCESSING_FAILURE_REPLY =
+  "I received your message, but couldn't finish processing it. Please try again or send HELP. No listing or requirement was published.";
 
 type MessageClaim =
   | { state: "claimed"; submissionId?: number }
@@ -123,6 +125,24 @@ async function processWebhookPayload(payload: unknown, req: Request): Promise<vo
         errorName: error instanceof Error ? error.name : "UnknownError",
         ...(deliveryStatus ? { deliveryStatus: Number(deliveryStatus) } : {}),
       }, "WhatsApp Agent Network message processing failed");
+      if (stage !== "send_reply" && phoneNumberId && message.from) {
+        try {
+          await sendWhatsAppText(phoneNumberId, phoneDigits(message.from), PROCESSING_FAILURE_REPLY);
+          await finishMessage(message.id, "processed");
+          req.log.info({ messageId: message.id, stage }, "WhatsApp processing fallback reply sent");
+          continue;
+        } catch (fallbackError) {
+          const fallbackDeliveryStatus = fallbackError instanceof Error
+            ? /^WhatsApp message delivery failed \((\d{3})\)\.$/.exec(fallbackError.message)?.[1]
+            : undefined;
+          req.log.error({
+            messageId: message.id,
+            stage: "send_fallback_reply",
+            errorName: fallbackError instanceof Error ? fallbackError.name : "UnknownError",
+            ...(fallbackDeliveryStatus ? { deliveryStatus: Number(fallbackDeliveryStatus) } : {}),
+          }, "WhatsApp processing fallback reply failed");
+        }
+      }
       throw error;
     }
   }
