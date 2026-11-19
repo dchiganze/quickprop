@@ -87,16 +87,19 @@ function phoneNumberIdForMessage(payload: unknown, messageId: string): string {
 
 async function processWebhookPayload(payload: unknown, req: Request): Promise<void> {
   const messages: WhatsAppIncomingMessage[] = extractWhatsAppMessages(payload);
+  req.log.info({ messageCount: messages.length }, "WhatsApp webhook received");
   for (const message of messages) {
     const claimed = await claimMessage(message.id);
     if (claimed.state === "processed") continue;
     if (claimed.state === "busy") throw new Error("A duplicate WhatsApp event is still being processed.");
+    let stage = "resolve_phone_number";
     try {
       const phoneNumberId = phoneNumberIdForMessage(payload, message.id);
       if (!phoneNumberId) {
         await finishMessage(message.id, "processed");
         continue;
       }
+      stage = claimed.submissionId ? "prepare_submission_reply" : "process_message";
       const processed = claimed.submissionId
         ? await replyForSavedWhatsAppSubmission(message, claimed.submissionId)
         : await processWhatsAppAgentMessage(message, phoneNumberId);
@@ -104,14 +107,21 @@ async function processWebhookPayload(payload: unknown, req: Request): Promise<vo
         await finishMessage(message.id, "processing", processed.submissionId);
       }
       if (processed?.reply && message.from) {
+        stage = "send_reply";
         await sendWhatsAppText(phoneNumberId, phoneDigits(message.from), processed.reply);
       }
+      stage = "mark_processed";
       await finishMessage(message.id, "processed", processed?.submissionId);
     } catch (error) {
       await finishMessage(message.id, "failed");
+      const deliveryStatus = error instanceof Error
+        ? /^WhatsApp message delivery failed \((\d{3})\)\.$/.exec(error.message)?.[1]
+        : undefined;
       req.log.error({
         messageId: message.id,
+        stage,
         errorName: error instanceof Error ? error.name : "UnknownError",
+        ...(deliveryStatus ? { deliveryStatus: Number(deliveryStatus) } : {}),
       }, "WhatsApp Agent Network message processing failed");
       throw error;
     }

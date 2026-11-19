@@ -102,7 +102,7 @@ function parseAssignments(value: string): Array<{ field: string; value: string }
 
 export function parseWhatsAppCommand(text: string): WhatsAppCommand | null {
   const value = text.trim();
-  if (/^(help|start|menu)$/i.test(value)) return { kind: "help" };
+  if (/^(help|start|menu|hi|hello|hey)$/i.test(value)) return { kind: "help" };
   if (/^cancel$/i.test(value)) return { kind: "cancel" };
 
   const list = /^list(?:\s+(\d+))?$/i.exec(value);
