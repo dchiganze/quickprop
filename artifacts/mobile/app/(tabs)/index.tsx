@@ -12,15 +12,14 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useData } from '@/contexts/DataContext';
 import { StatCard } from '@/components/StatCard';
 import { PropertyCard } from '@/components/PropertyCard';
+import { ListingImage } from '@/components/ListingImage';
 import { useMatchNotifications } from '@/hooks/useMatchNotifications';
 import {
   getGetAgentContactsQueryKey,
   getGetAgencyPropertiesQueryKey,
   useGetAgentContacts,
   useGetAgencyProperties,
-  useGetStoredMediaUrl,
 } from '@workspace/api-client-react';
-import { getStoredMediaObjectPath } from '@/utils/listingPhoto';
 
 export default function DashboardScreen() {
   const colors = useColors();
@@ -37,19 +36,6 @@ export default function DashboardScreen() {
   const agencyName = agencyQuery.data?.agencyName?.trim()
     || (user?.agency && user.agency !== 'QuickProp' ? user.agency.trim() : '');
   const agencyLogoUrl = agencyQuery.data?.agencyLogoUrl?.trim() || null;
-  const agencyLogoObjectPath = agencyLogoUrl ? getStoredMediaObjectPath(agencyLogoUrl) : undefined;
-  const agencyLogoMedia = useGetStoredMediaUrl(
-    { objectPath: agencyLogoObjectPath ?? '' },
-    {
-      query: {
-        queryKey: ['dashboard-agency-logo', user?.id, agencyLogoObjectPath],
-        enabled: !authLoading && Boolean(user?.id && agencyLogoObjectPath),
-        staleTime: 10 * 60 * 1000,
-        retry: 1,
-      },
-    },
-  );
-  const agencyLogoSource = agencyLogoObjectPath ? agencyLogoMedia.data?.url : agencyLogoUrl;
   const remoteAgentId = user?.id && /^\d+$/.test(user.id) ? user.id : null;
   const agentContactsEnabled = !authLoading && remoteAgentId !== null;
   const { data: sellers } = useGetAgentContacts(
@@ -229,6 +215,14 @@ export default function DashboardScreen() {
         </Text>
         {agencyName ? (
           <View style={styles.agencyIdentity}>
+            {agencyLogoUrl ? (
+              <ListingImage
+                uri={agencyLogoUrl}
+                style={styles.agencyLogo}
+                resizeMode="contain"
+                accessibilityLabel={`${agencyName} logo`}
+              />
+            ) : null}
             <Text
               style={[styles.agencyName, { color: colors.mutedForeground }]}
               numberOfLines={1}
@@ -236,14 +230,6 @@ export default function DashboardScreen() {
             >
               {agencyName}
             </Text>
-            {agencyLogoSource ? (
-              <Image
-                source={{ uri: agencyLogoSource }}
-                style={styles.agencyLogo}
-                resizeMode="contain"
-                accessibilityLabel={`${agencyName} logo`}
-              />
-            ) : null}
           </View>
         ) : null}
       </View>
@@ -374,8 +360,8 @@ const styles = StyleSheet.create({
   overviewHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 12 },
   overviewTitle: { marginBottom: 0, flexShrink: 0 },
   agencyIdentity: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 6, flexShrink: 1, maxWidth: '60%' },
-  agencyName: { fontSize: 12, fontWeight: '700', flexShrink: 1, textAlign: 'right' },
-  agencyLogo: { width: 26, height: 26, flexShrink: 0 },
+  agencyName: { fontSize: 12, fontWeight: '700', flexShrink: 1, textAlign: 'left' },
+  agencyLogo: { width: 28, height: 28, flexShrink: 0 },
   sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, marginTop: 22 },
   seeAll: { fontSize: 14, fontWeight: '600' },
   recentEmpty: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, borderRadius: 14, borderWidth: 1, marginBottom: 12 },
