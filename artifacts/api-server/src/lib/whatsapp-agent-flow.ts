@@ -2,20 +2,24 @@ import { and, count, desc, eq, gte } from "drizzle-orm";
 import {
   agentNetworkSubmissionsTable,
   db,
+  propertiesTable,
   type AgentNetworkAttachment,
   type AgentNetworkExtraction,
 } from "@workspace/db";
+import { logAudit } from "../lib/helpers";
 import {
   AgentNetworkConfirmationError,
   cancelAgentNetworkSubmissionForAgent,
   confirmAgentNetworkSubmissionForAgent,
   findActiveNetworkAgentByWhatsAppPhone,
 } from "../routes/agent-network";
+import { isPublicProperty, syncPropertyToProduction } from "./publication-sync";
 import { storePrivateUploadForAgent } from "../routes/storage";
 import { extractAgentNetworkSubmission } from "./agent-network-extraction";
 import {
   getWhatsAppMessageText,
   parseWhatsAppCommand,
+  type WhatsAppBotReply,
   type WhatsAppCommand,
   type WhatsAppIncomingMessage,
 } from "./agent-network-whatsapp";
@@ -28,29 +32,52 @@ import {
 
 const MAX_EXTRACTIONS_PER_HOUR = 12;
 const PAGE_SIZE = 8;
-const HELP_TEXT = [
-  "QuickProp Agent Network",
-  "Use the WhatsApp number saved on your active QuickProp agent profile.",
-  "Send a listing or buyer requirement as text, photo, PDF, spreadsheet, or voice note.",
-  "I will show a review first; nothing is saved or published until you confirm.",
-  "CONFIRM 1 — save the item as a private draft/requirement.",
-  "CONFIRM 1 SHARE — save a property draft and opt it into Agent Network matching. This does not publish it.",
-  "UPDATE 1 price=275000; suburb=Avondale — correct fields before saving.",
-  "LIST 2 — show another page of extracted rows. CANCEL — discard pending items.",
-].join("\n");
+const LISTING_PAGE_SIZE = 8;
+const MAIN_MENU_BUTTONS = [
+  { id: "qp:add", title: "Add listing" },
+  { id: "qp:remove", title: "Remove listing" },
+  { id: "qp:view", title: "View listings" },
+];
 
 type NetworkAgent = NonNullable<Awaited<ReturnType<typeof findActiveNetworkAgentByWhatsAppPhone>>>;
+
+function buttonsReply(body: string, buttons: Array<{ id: string; title: string }>): WhatsAppBotReply {
+  return { kind: "buttons", body, buttons };
+}
+
+function menuReply(body: string): WhatsAppBotReply {
+  return buttonsReply(body, MAIN_MENU_BUTTONS);
+}
+
+function mainMenuReply(agent: NetworkAgent): WhatsAppBotReply {
+  const firstName = agent.name.trim().split(/\s+/)[0] || "there";
+  return menuReply(
+    `Hi ${firstName}, Welcome to QuickProp, your property matching platform. Search for a property that you're after or choose from these options, or simply type what you want to do in the chat.`,
+  );
+}
+
+function addListingReply(): WhatsAppBotReply {
+  return buttonsReply(
+    "Send the listing details as text, a photo, PDF, spreadsheet, or voice note. I’ll show you a review before anything is saved. You can also type a property search or buyer requirement.",
+    [
+      { id: "qp:view", title: "View listings" },
+      { id: "qp:remove", title: "Remove listing" },
+      { id: "qp:menu", title: "Main menu" },
+    ],
+  );
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-async function pendingSubmission(agentId: number) {
+async function pendingSubmission(agentId: number, submissionId?: number) {
   const [submission] = await db.select().from(agentNetworkSubmissionsTable)
     .where(and(
       eq(agentNetworkSubmissionsTable.agentId, agentId),
       eq(agentNetworkSubmissionsTable.sourceChannel, "whatsapp"),
       eq(agentNetworkSubmissionsTable.status, "needs_review"),
+      ...(submissionId ? [eq(agentNetworkSubmissionsTable.id, submissionId)] : []),
     ))
     .orderBy(desc(agentNetworkSubmissionsTable.createdAt))
     .limit(1);
@@ -86,21 +113,118 @@ function summaryForItem(item: AgentNetworkExtraction["items"][number], number: n
   return `${number}. I need clarification: ${item.clarificationQuestion || "send this again starting with Listing: or Buyer requirement:"}`;
 }
 
-function previewText(extraction: AgentNetworkExtraction | null, page = 1): string {
+function previewReply(
+  extraction: AgentNetworkExtraction | null,
+  page = 1,
+  intro?: string,
+  submissionId?: number,
+): WhatsAppBotReply {
   const items = extraction?.items ?? [];
   if (!items.length) {
-    return "I could not identify a listing or buyer requirement. Please resend with a short note starting “Listing:” or “Buyer requirement:”.";
+    return menuReply([
+      intro,
+      "I could not identify a listing or buyer requirement. Please resend with a short note starting “Listing:” or “Buyer requirement:”.",
+    ].filter(Boolean).join("\n"));
   }
   const pageItems = items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-  if (!pageItems.length) return `There are no extracted items on page ${page}.`;
+  if (!pageItems.length) return menuReply(`There are no extracted items on page ${page}.`);
   const lastPage = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
-  return [
+  const pendingRows = pageItems.flatMap((item, index) => {
+    const itemNumber = (page - 1) * PAGE_SIZE + index + 1;
+    if (item.reviewStatus !== "needs_review") return [];
+    const kind = item.intent === "property" ? "Listing" : item.intent === "buyer_requirement" ? "Buyer need" : "Needs details";
+    const data = itemData(item);
+    const rowTitle = `${kind} ${itemNumber}`;
+    const rowDescription = item.intent === "property"
+      ? [data.suburb, typeof data.price === "number" ? `${String(data.currency ?? "USD")} ${data.price.toLocaleString()}` : ""]
+        .filter(Boolean).join(" · ") || "Tap to review"
+      : item.intent === "buyer_requirement"
+        ? [data.propertyType, ...(Array.isArray(data.areas) ? data.areas.slice(0, 2) : [])]
+          .filter((part): part is string => typeof part === "string" && Boolean(part)).join(" · ") || "Tap to review"
+        : item.clarificationQuestion || "Tap to review";
+    return [{
+      id: submissionId ? `qp:review:${submissionId}:${itemNumber}` : `qp:review:${itemNumber}`,
+      title: rowTitle,
+      description: rowDescription,
+    }];
+  });
+  const navRows = [
+    ...(page > 1 ? [{
+      id: submissionId ? `qp:review_page:${submissionId}:${page - 1}` : `qp:review_page:${page - 1}`,
+      title: "Previous page",
+    }] : []),
+    ...(page < lastPage ? [{
+      id: submissionId ? `qp:review_page:${submissionId}:${page + 1}` : `qp:review_page:${page + 1}`,
+      title: "Next page",
+    }] : []),
+  ];
+  const body = [
+    intro,
     `QuickProp found ${items.length} item${items.length === 1 ? "" : "s"} (page ${page}/${lastPage}). Nothing has been saved or published.`,
-    ...pageItems.map((item, index) => summaryForItem(item, (page - 1) * PAGE_SIZE + index + 1)),
-    "Reply CONFIRM <number> to save a listing as a draft or a buyer requirement privately.",
-    "For a property, CONFIRM <number> SHARE opts it into Agent Network matching; it does not publish it.",
-    "Correct fields with UPDATE <number> field=value; field=value. Use LIST <page> for more rows, or CANCEL.",
-  ].join("\n");
+    "Choose an item to review its save options.",
+  ].filter(Boolean).join("\n");
+  if (!pendingRows.length) {
+    return buttonsReply(body, [
+      { id: "qp:add", title: "Add listing" },
+      { id: "qp:view", title: "View listings" },
+      { id: "qp:menu", title: "Main menu" },
+    ]);
+  }
+  return {
+    kind: "list",
+    body,
+    buttonText: "Choose item",
+    sections: [{ title: `Review items ${page}/${lastPage}`, rows: [...pendingRows, ...navRows].slice(0, 10) }],
+  };
+}
+
+function reviewItemReply(
+  item: AgentNetworkExtraction["items"][number],
+  itemNumber: number,
+  submissionId: number,
+): WhatsAppBotReply {
+  if (item.intent === "unknown") {
+    return buttonsReply(
+      `I need a little more detail for item ${itemNumber}. ${item.clarificationQuestion || "Please resend it starting with Listing: or Buyer requirement:"}`,
+      [
+        { id: "qp:add", title: "Resend details" },
+        { id: `qp:review_page:${submissionId}:1`, title: "Review items" },
+        { id: "qp:menu", title: "Main menu" },
+      ],
+    );
+  }
+  const property = item.intent === "property";
+  const buttons = property
+    ? [
+      { id: `qp:confirm_private:${submissionId}:${itemNumber}`, title: "Save privately" },
+      { id: `qp:confirm_share:${submissionId}:${itemNumber}`, title: "Share to network" },
+      { id: `qp:review_more:${submissionId}:${itemNumber}`, title: "More options" },
+    ]
+    : [
+      { id: `qp:confirm_private:${submissionId}:${itemNumber}`, title: "Save privately" },
+      { id: `qp:edit:${submissionId}:${itemNumber}`, title: "Edit details" },
+      { id: `qp:cancel_pending:${submissionId}`, title: "Cancel all" },
+    ];
+  return buttonsReply(
+    `${summaryForItem(item, itemNumber)}\n\nNothing has been saved yet. Choose an option below.`,
+    buttons,
+  );
+}
+
+function moreReviewOptionsReply(itemNumber: number, submissionId: number): WhatsAppBotReply {
+  return {
+    kind: "list",
+    body: `More options for item ${itemNumber}.`,
+    buttonText: "More options",
+    sections: [{
+      title: "Submission actions",
+      rows: [
+        { id: `qp:edit:${submissionId}:${itemNumber}`, title: "Edit details" },
+        { id: `qp:cancel_pending:${submissionId}`, title: "Cancel all items" },
+        { id: `qp:review:${submissionId}:${itemNumber}`, title: "Back to item" },
+      ],
+    }],
+  };
 }
 
 function parseFieldValue(field: string, value: string): unknown {
@@ -174,7 +298,7 @@ async function updatePendingItem(
     const extraction = submission.extraction as AgentNetworkExtraction;
     const index = itemNumber - 1;
     if (!Number.isSafeInteger(index) || index < 0 || index >= extraction.items.length) {
-      throw new Error("That item number does not exist. Send LIST to review the pending rows.");
+      throw new Error("That item number does not exist. Choose Review items to see the pending rows.");
     }
     const current = extraction.items[index]!;
     if (current.reviewStatus !== "needs_review") throw new Error("That item has already been saved and can no longer be edited here.");
@@ -192,7 +316,7 @@ async function createWhatsAppSubmission(
   message: WhatsAppIncomingMessage,
   phoneNumberId: string,
   messageText: string,
-): Promise<{ submissionId: number; reply: string }> {
+): Promise<{ submissionId: number; reply: WhatsAppBotReply }> {
   const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
   const [recentCount] = await db.select({ count: count() })
     .from(agentNetworkSubmissionsTable)
@@ -201,7 +325,7 @@ async function createWhatsAppSubmission(
       gte(agentNetworkSubmissionsTable.createdAt, hourAgo),
     ));
   if ((recentCount?.count ?? 0) >= MAX_EXTRACTIONS_PER_HOUR) {
-    return { submissionId: 0, reply: "You have reached the AI review limit. Please try again in an hour." };
+    return { submissionId: 0, reply: menuReply("You have reached the AI review limit. Please try again in an hour.") };
   }
 
   let attachments: AgentNetworkAttachment[] = [];
@@ -225,11 +349,11 @@ async function createWhatsAppSubmission(
   } else if (message.type !== "text") {
     return {
       submissionId: 0,
-      reply: "I can read text, JPEG/PNG, PDF, CSV/Excel spreadsheets, and voice notes. Please send one of those formats.",
+      reply: menuReply("I can read text, JPEG/PNG, PDF, CSV/Excel spreadsheets, and voice notes. Please send one of those formats."),
     };
   }
   if (!messageText && !files.length) {
-    return { submissionId: 0, reply: "Please include listing details or buyer requirements in the message." };
+    return { submissionId: 0, reply: menuReply("Please include listing details or buyer requirements in the message.") };
   }
 
   const [submission] = await db.insert(agentNetworkSubmissionsTable).values({
@@ -247,7 +371,7 @@ async function createWhatsAppSubmission(
       status: "needs_review",
       updatedAt: new Date(),
     }).where(eq(agentNetworkSubmissionsTable.id, submission.id)).returning();
-    return { submissionId: row.id, reply: previewText(extraction) };
+    return { submissionId: row.id, reply: previewReply(extraction, 1, undefined, row.id) };
   } catch (error) {
     await db.update(agentNetworkSubmissionsTable).set({
       status: "failed",
@@ -275,28 +399,276 @@ function formatMatches(result: unknown): string {
     : "No Agent Network matches were found yet.";
 }
 
-async function handleCommand(agent: NetworkAgent, command: WhatsAppCommand): Promise<string> {
-  if (command.kind === "help") return HELP_TEXT;
-  const submission = await pendingSubmission(agent.id);
-  if (command.kind === "cancel") {
-    if (!submission) return "There are no pending WhatsApp items to cancel.";
-    const cancelled = await cancelAgentNetworkSubmissionForAgent(agent, submission.id);
-    return cancelled ? "Pending items cancelled. Nothing was saved or published." : "There are no pending items to cancel.";
+async function agentListings(agentId: number) {
+  return db.select({
+    id: propertiesTable.id,
+    reference: propertiesTable.reference,
+    title: propertiesTable.title,
+    propertyType: propertiesTable.propertyType,
+    listingType: propertiesTable.listingType,
+    price: propertiesTable.price,
+    currency: propertiesTable.currency,
+    suburb: propertiesTable.suburb,
+    city: propertiesTable.city,
+    bedrooms: propertiesTable.bedrooms,
+    status: propertiesTable.status,
+    availabilityStatus: propertiesTable.availabilityStatus,
+    pipelineStage: propertiesTable.pipelineStage,
+  }).from(propertiesTable)
+    .where(eq(propertiesTable.agentId, agentId))
+    .orderBy(desc(propertiesTable.updatedAt))
+    .limit(500);
+}
+
+type AgentListing = Awaited<ReturnType<typeof agentListings>>[number];
+
+function canWithdrawListing(listing: Pick<AgentListing, "status" | "availabilityStatus">): boolean {
+  return !["sold", "rented", "archived", "withdrawn"].includes(listing.status)
+    && !["sold", "let", "withdrawn"].includes(listing.availabilityStatus);
+}
+
+function listingDescription(listing: AgentListing): string {
+  const price = listing.price > 0
+    ? `${listing.currency || "USD"} ${listing.price.toLocaleString()}`
+    : "Price not set";
+  const location = [listing.suburb, listing.city].filter(Boolean).join(", ");
+  const beds = listing.bedrooms ? `${listing.bedrooms} bed · ` : "";
+  return `${beds}${price}${location ? ` · ${location}` : ""}`;
+}
+
+async function listingSelectionReply(
+  agentId: number,
+  page: number,
+  mode: "view" | "remove",
+): Promise<WhatsAppBotReply> {
+  const allListings = await agentListings(agentId);
+  const available = mode === "remove" ? allListings.filter(canWithdrawListing) : allListings;
+  if (!available.length) {
+    return menuReply(mode === "remove"
+      ? "You have no active listings to remove."
+      : "You don’t have any listings saved on your agent profile yet.");
   }
-  if (!submission) return "There are no pending items. Send a listing or buyer requirement to start a new review. Send HELP for commands.";
+  const safePage = Math.max(1, Math.min(100, page));
+  const start = (safePage - 1) * LISTING_PAGE_SIZE;
+  const entries = available.slice(start, start + LISTING_PAGE_SIZE);
+  if (!entries.length) return menuReply("There are no more listings on that page.");
+  const lastPage = Math.max(1, Math.ceil(available.length / LISTING_PAGE_SIZE));
+  const actionPrefix = mode === "view" ? "view_select" : "remove_select";
+  const rows = entries.map((listing) => ({
+    id: `qp:${actionPrefix}:${listing.id}`,
+    title: `${listing.reference} ${listing.title}`.slice(0, 24),
+    description: listingDescription(listing),
+  }));
+  if (safePage > 1) {
+    rows.push({
+      id: `qp:${mode}_page:${safePage - 1}`,
+      title: "Previous page",
+      description: "Show earlier listings",
+    });
+  }
+  if (safePage < lastPage) {
+    rows.push({
+      id: `qp:${mode}_page:${safePage + 1}`,
+      title: "Next page",
+      description: "Show more listings",
+    });
+  }
+  return {
+    kind: "list",
+    body: mode === "remove"
+      ? `Choose an active listing to withdraw from the marketplace (page ${safePage}/${lastPage}).`
+      : `Choose one of your listings to view its details (page ${safePage}/${lastPage}).`,
+    buttonText: mode === "remove" ? "Choose listing" : "View listing",
+    sections: [{ title: mode === "remove" ? "Active listings" : "Your listings", rows }],
+  };
+}
+
+async function getAgentListing(agentId: number, listingId: number) {
+  const [listing] = await db.select({
+    id: propertiesTable.id,
+    reference: propertiesTable.reference,
+    title: propertiesTable.title,
+    description: propertiesTable.description,
+    propertyType: propertiesTable.propertyType,
+    listingType: propertiesTable.listingType,
+    price: propertiesTable.price,
+    currency: propertiesTable.currency,
+    suburb: propertiesTable.suburb,
+    city: propertiesTable.city,
+    bedrooms: propertiesTable.bedrooms,
+    bathrooms: propertiesTable.bathrooms,
+    status: propertiesTable.status,
+    availabilityStatus: propertiesTable.availabilityStatus,
+  }).from(propertiesTable).where(and(
+    eq(propertiesTable.id, listingId),
+    eq(propertiesTable.agentId, agentId),
+  )).limit(1);
+  return listing ?? null;
+}
+
+function listingDetailsBody(listing: NonNullable<Awaited<ReturnType<typeof getAgentListing>>>): string {
+  const price = listing.price > 0 ? `${listing.currency || "USD"} ${listing.price.toLocaleString()}` : "Price not set";
+  const location = [listing.suburb, listing.city].filter(Boolean).join(", ");
+  return [
+    `${listing.reference} — ${listing.title}`,
+    `${listing.propertyType} for ${listing.listingType}`,
+    `Price: ${price}`,
+    location ? `Location: ${location}` : "",
+    listing.bedrooms ? `Bedrooms: ${listing.bedrooms}` : "",
+    listing.bathrooms ? `Bathrooms: ${listing.bathrooms}` : "",
+    `Status: ${listing.availabilityStatus}`,
+    listing.description ? listing.description.slice(0, 500) : "",
+  ].filter(Boolean).join("\n");
+}
+
+async function listingDetailReply(
+  agentId: number,
+  listingId: number,
+  mode: "view" | "remove",
+): Promise<WhatsAppBotReply> {
+  const listing = await getAgentListing(agentId, listingId);
+  if (!listing) return menuReply("I couldn’t find that listing on your agent profile.");
+  if (mode === "remove") {
+    if (!canWithdrawListing(listing)) return menuReply("That listing is no longer active, so it cannot be removed from the active listings.");
+    return buttonsReply(
+      `${listingDetailsBody(listing)}\n\nConfirm withdrawal. This removes it from active marketplace visibility; it does not permanently delete the record.`,
+      [
+        { id: `qp:remove_confirm:${listing.id}`, title: "Confirm removal" },
+        { id: "qp:remove", title: "Choose another" },
+        { id: "qp:menu", title: "Cancel" },
+      ],
+    );
+  }
+  const buttons = canWithdrawListing(listing)
+    ? [
+      { id: `qp:remove_select:${listing.id}`, title: "Remove listing" },
+      { id: "qp:view", title: "Back to listings" },
+      { id: "qp:menu", title: "Main menu" },
+    ]
+    : [
+      { id: "qp:view", title: "Back to listings" },
+      { id: "qp:add", title: "Add listing" },
+      { id: "qp:menu", title: "Main menu" },
+    ];
+  return buttonsReply(listingDetailsBody(listing), buttons);
+}
+
+async function withdrawAgentListing(agent: NetworkAgent, listingId: number): Promise<WhatsAppBotReply> {
+  const result = await db.transaction(async (tx) => {
+    const [existing] = await tx.select().from(propertiesTable).where(and(
+      eq(propertiesTable.id, listingId),
+      eq(propertiesTable.agentId, agent.id),
+    )).for("update").limit(1);
+    if (!existing) return { kind: "not_found" as const };
+    if (!canWithdrawListing(existing)) return { kind: "inactive" as const };
+    const [updated] = await tx.update(propertiesTable).set({
+      availabilityStatus: "withdrawn",
+      pipelineStage: "archived",
+      freshnessStatus: "inactive",
+      nextConfirmationAt: null,
+      updatedAt: new Date(),
+    }).where(and(
+      eq(propertiesTable.id, listingId),
+      eq(propertiesTable.agentId, agent.id),
+    )).returning();
+    return { kind: "withdrawn" as const, existing, updated };
+  });
+  if (result.kind === "not_found") return menuReply("I couldn’t find that listing on your agent profile.");
+  if (result.kind === "inactive") return menuReply("That listing is no longer active and was not changed.");
+
+  let syncWarning = "";
+  if (isPublicProperty(result.existing)) {
+    try {
+      await syncPropertyToProduction(result.updated);
+    } catch {
+      syncWarning = " The withdrawal was saved, but the live marketplace may take longer to update.";
+    }
+  }
+  await logAudit(
+    "edited",
+    "property",
+    listingId,
+    `Withdrawn ${result.updated.reference} from active listings via WhatsApp`,
+    agent.id,
+    agent.name,
+  );
+  return buttonsReply(`Listing ${result.updated.reference} was withdrawn from active listings. It was not permanently deleted.${syncWarning}`, [
+    { id: "qp:view", title: "View listings" },
+    { id: "qp:add", title: "Add listing" },
+    { id: "qp:menu", title: "Main menu" },
+  ]);
+}
+
+async function handleCommand(agent: NetworkAgent, command: WhatsAppCommand): Promise<WhatsAppBotReply> {
+  if (command.kind === "help") return mainMenuReply(agent);
+  if (command.kind === "add_listing") return addListingReply();
+  if (command.kind === "view_listings") return listingSelectionReply(agent.id, command.page, "view");
+  if (command.kind === "remove_listing") return listingSelectionReply(agent.id, command.page, "remove");
+  if (command.kind === "view_listing") return listingDetailReply(agent.id, command.listingId, "view");
+  if (command.kind === "choose_listing_for_removal") {
+    return listingDetailReply(agent.id, command.listingId, "remove");
+  }
+  if (command.kind === "confirm_remove_listing") return withdrawAgentListing(agent, command.listingId);
+
+  if (command.kind === "review_item" || command.kind === "review_page" || command.kind === "review_more"
+    || command.kind === "edit_item" || command.kind === "cancel_pending") {
+    const submission = await pendingSubmission(agent.id, command.submissionId);
+    if (!submission) return menuReply("There are no items waiting for review.");
+    const extraction = submission.extraction as AgentNetworkExtraction | null;
+    if (command.kind === "review_page") return previewReply(extraction, command.page, undefined, submission.id);
+    if (command.kind === "review_item") {
+      const item = extraction?.items[command.itemNumber - 1];
+      return item
+        ? reviewItemReply(item, command.itemNumber, submission.id)
+        : menuReply("That item is no longer waiting for review.");
+    }
+    if (command.kind === "review_more") return moreReviewOptionsReply(command.itemNumber, submission.id);
+    if (command.kind === "edit_item") {
+      const item = extraction?.items[command.itemNumber - 1];
+      if (!item) return menuReply("That item is no longer waiting for review.");
+      if (item.intent === "unknown") {
+        return buttonsReply(
+          "Please resend this item as text or an attachment, starting with “Listing:” or “Buyer requirement:”.",
+          [
+            { id: "qp:add", title: "Resend details" },
+            { id: `qp:review_page:${submission.id}:1`, title: "Review items" },
+            { id: "qp:menu", title: "Main menu" },
+          ],
+        );
+      }
+      return buttonsReply(
+        `Type the fields to correct, for example: UPDATE ${command.itemNumber} price=275000; suburb=Avondale. Values such as prices, locations, and descriptions need text entry.`,
+        [
+          { id: `qp:review:${submission.id}:${command.itemNumber}`, title: "Back to item" },
+          { id: `qp:review_page:${submission.id}:1`, title: "Review items" },
+          { id: "qp:menu", title: "Main menu" },
+        ],
+      );
+    }
+    const cancelled = await cancelAgentNetworkSubmissionForAgent(agent, submission.id);
+    return menuReply(cancelled ? "Pending items cancelled. Nothing was saved or published." : "There are no pending items to cancel.");
+  }
+
+  const submission = await pendingSubmission(agent.id, command.kind === "confirm" ? command.submissionId : undefined);
+  if (command.kind === "cancel") {
+    if (!submission) return menuReply("There are no pending items to cancel.");
+    const cancelled = await cancelAgentNetworkSubmissionForAgent(agent, submission.id);
+    return menuReply(cancelled ? "Pending items cancelled. Nothing was saved or published." : "There are no pending items to cancel.");
+  }
+  if (!submission) return menuReply("There are no pending items. Send a listing or buyer requirement to start a new review.");
   const extraction = submission.extraction as AgentNetworkExtraction | null;
-  if (command.kind === "list") return previewText(extraction, command.page);
+  if (command.kind === "list") return previewReply(extraction, command.page, undefined, submission.id);
   if (command.kind === "update") {
     const updated = await updatePendingItem(agent.id, submission.id, command.itemNumber, command.assignments);
-    return previewText(updated, Math.floor((command.itemNumber - 1) / PAGE_SIZE) + 1);
+    return previewReply(updated, Math.floor((command.itemNumber - 1) / PAGE_SIZE) + 1, undefined, submission.id);
   }
   const itemIndex = command.itemNumber - 1;
   const item = extraction?.items[itemIndex];
   if (!item || item.reviewStatus !== "needs_review") {
-    return "That item is not pending. Send LIST to review the current submission.";
+    return menuReply("That item is not pending. Choose Review items to see what still needs attention.");
   }
   if (item.intent !== "property" && item.intent !== "buyer_requirement") {
-    return `I need more detail before saving item ${command.itemNumber}. ${item.clarificationQuestion ?? "Resend it starting with Listing: or Buyer requirement:"}`;
+    return menuReply(`I need more detail before saving item ${command.itemNumber}. ${item.clarificationQuestion ?? "Resend it starting with Listing: or Buyer requirement:"}`);
   }
   try {
     const result = await confirmAgentNetworkSubmissionForAgent(agent, submission.id, {
@@ -309,11 +681,19 @@ async function handleCommand(agent: NetworkAgent, command: WhatsAppCommand): Pro
       const sharing = command.shareWithNetwork
         ? " It is opted into Agent Network matching, but is not public."
         : " It remains a private draft.";
-      return `Listing saved as a draft.${sharing}`;
+      return buttonsReply(`Listing saved as a draft.${sharing}`, [
+        { id: `qp:review_page:${submission.id}:1`, title: "Review remaining" },
+        { id: "qp:add", title: "Add listing" },
+        { id: "qp:menu", title: "Main menu" },
+      ]);
     }
-    return `Buyer requirement saved privately.\n${formatMatches(result)}`;
+    return buttonsReply(`Buyer requirement saved privately.\n${formatMatches(result)}`, [
+      { id: `qp:review_page:${submission.id}:1`, title: "Review remaining" },
+      { id: "qp:view", title: "View listings" },
+      { id: "qp:menu", title: "Main menu" },
+    ]);
   } catch (error) {
-    if (error instanceof AgentNetworkConfirmationError) return error.message;
+    if (error instanceof AgentNetworkConfirmationError) return menuReply(error.message);
     throw error;
   }
 }
@@ -321,13 +701,13 @@ async function handleCommand(agent: NetworkAgent, command: WhatsAppCommand): Pro
 export async function processWhatsAppAgentMessage(
   message: WhatsAppIncomingMessage,
   phoneNumberId: string,
-): Promise<{ reply?: string; submissionId?: number }> {
+): Promise<{ reply?: WhatsAppBotReply; submissionId?: number }> {
   const sender = message.from;
   if (!sender) return {};
   const agent = await findActiveNetworkAgentByWhatsAppPhone(sender);
   if (!agent) {
     return {
-      reply: "This WhatsApp number is not linked to one active QuickProp agent profile. Ask your agency administrator to update your profile number.",
+      reply: { kind: "text", body: "This WhatsApp number is not linked to one active QuickProp agent profile. Ask your agency administrator to update your profile number." },
     };
   }
   const text = getWhatsAppMessageText(message);
@@ -339,10 +719,10 @@ export async function processWhatsAppAgentMessage(
   } catch (error) {
     if (error instanceof AttachmentSetupError) {
       return {
-        reply: "Attachment reading is not set up yet. Text messages can be reviewed now; an administrator must finish the secure Meta media setup before I can read files or voice notes.",
+        reply: menuReply("Attachment reading is not set up yet. Text messages can be reviewed now; an administrator must finish the secure Meta media setup before I can read files or voice notes."),
       };
     }
-    if (error instanceof AttachmentReadError) return { reply: error.message };
+    if (error instanceof AttachmentReadError) return { reply: menuReply(error.message) };
     throw error;
   }
 }
@@ -350,7 +730,7 @@ export async function processWhatsAppAgentMessage(
 export async function replyForSavedWhatsAppSubmission(
   message: WhatsAppIncomingMessage,
   submissionId: number,
-): Promise<{ reply: string; submissionId: number } | null> {
+): Promise<{ reply: WhatsAppBotReply; submissionId: number } | null> {
   if (!message.from) return null;
   const agent = await findActiveNetworkAgentByWhatsAppPhone(message.from);
   if (!agent) return null;
@@ -363,6 +743,6 @@ export async function replyForSavedWhatsAppSubmission(
   if (!submission) return null;
   return {
     submissionId,
-    reply: previewText(submission.extraction as AgentNetworkExtraction | null),
+    reply: previewReply(submission.extraction as AgentNetworkExtraction | null, 1, undefined, submissionId),
   };
 }

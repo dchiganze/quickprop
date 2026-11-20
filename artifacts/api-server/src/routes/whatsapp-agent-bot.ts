@@ -5,7 +5,7 @@ import {
   db,
 } from "@workspace/db";
 import { phoneDigits } from "./auth";
-import { sendWhatsAppText } from "../lib/whatsapp-agent-media";
+import { sendWhatsAppReply } from "../lib/whatsapp-agent-media";
 import {
   processWhatsAppAgentMessage,
   replyForSavedWhatsAppSubmission,
@@ -13,13 +13,21 @@ import {
 import {
   extractWhatsAppMessages,
   verifyMetaWebhookSignature,
+  type WhatsAppBotReply,
   type WhatsAppIncomingMessage,
 } from "../lib/agent-network-whatsapp";
 
 const router: IRouter = Router();
 const CLAIM_RECOVERY_MS = 5 * 60 * 1000;
-const PROCESSING_FAILURE_REPLY =
-  "I received your message, but couldn't finish processing it. Please try again or send HELP. No listing or requirement was published.";
+const PROCESSING_FAILURE_REPLY: WhatsAppBotReply = {
+  kind: "buttons",
+  body: "I received your message, but couldn't finish processing it. Please try again. No listing or requirement was published.",
+  buttons: [
+    { id: "qp:add", title: "Add listing" },
+    { id: "qp:view", title: "View listings" },
+    { id: "qp:menu", title: "Main menu" },
+  ],
+};
 
 type MessageClaim =
   | { state: "claimed"; submissionId?: number }
@@ -180,7 +188,7 @@ async function processWebhookPayload(payload: unknown, req: Request): Promise<vo
       }
       if (processed?.reply && message.from) {
         stage = "send_reply";
-        await sendWhatsAppText(phoneNumberId, phoneDigits(message.from), processed.reply);
+        await sendWhatsAppReply(phoneNumberId, phoneDigits(message.from), processed.reply);
       }
       stage = "mark_processed";
       await finishMessage(message.id, "processed", processed?.submissionId);
@@ -197,7 +205,7 @@ async function processWebhookPayload(payload: unknown, req: Request): Promise<vo
       }, "WhatsApp Agent Network message processing failed");
       if (stage !== "send_reply" && phoneNumberId && message.from) {
         try {
-          await sendWhatsAppText(phoneNumberId, phoneDigits(message.from), PROCESSING_FAILURE_REPLY);
+          await sendWhatsAppReply(phoneNumberId, phoneDigits(message.from), PROCESSING_FAILURE_REPLY);
           await finishMessage(message.id, "processed");
           req.log.info({ messageId: message.id, stage }, "WhatsApp processing fallback reply sent");
           continue;

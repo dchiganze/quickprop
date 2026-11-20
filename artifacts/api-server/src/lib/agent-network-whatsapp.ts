@@ -13,16 +13,45 @@ export type WhatsAppIncomingMessage = {
   from?: string;
   type: string;
   text?: { body?: string };
+  interactive?: {
+    type?: string;
+    button_reply?: { id: string; title?: string };
+    list_reply?: { id: string; title?: string; description?: string };
+  };
   image?: WhatsAppMediaPayload;
   document?: WhatsAppMediaPayload;
   audio?: WhatsAppMediaPayload & { voice?: boolean };
 };
 
+export type WhatsAppReplyButton = { id: string; title: string };
+export type WhatsAppListRow = { id: string; title: string; description?: string };
+export type WhatsAppBotReply =
+  | { kind: "text"; body: string }
+  | { kind: "buttons"; body: string; buttons: WhatsAppReplyButton[]; footer?: string }
+  | {
+    kind: "list";
+    body: string;
+    buttonText: string;
+    sections: Array<{ title: string; rows: WhatsAppListRow[] }>;
+    footer?: string;
+  };
+
 export type WhatsAppCommand =
   | { kind: "help" }
+  | { kind: "add_listing" }
+  | { kind: "view_listings"; page: number }
+  | { kind: "remove_listing"; page: number }
+  | { kind: "view_listing"; listingId: number }
+  | { kind: "choose_listing_for_removal"; listingId: number }
+  | { kind: "confirm_remove_listing"; listingId: number }
+  | { kind: "review_item"; itemNumber: number; submissionId?: number }
+  | { kind: "review_page"; page: number; submissionId?: number }
+  | { kind: "review_more"; itemNumber: number; submissionId?: number }
+  | { kind: "edit_item"; itemNumber: number; submissionId?: number }
+  | { kind: "cancel_pending"; submissionId?: number }
   | { kind: "cancel" }
   | { kind: "list"; page: number }
-  | { kind: "confirm"; itemNumber: number; shareWithNetwork: boolean }
+  | { kind: "confirm"; itemNumber: number; shareWithNetwork: boolean; submissionId?: number }
   | { kind: "update"; itemNumber: number; assignments: Array<{ field: string; value: string }> };
 
 type UnknownRecord = Record<string, unknown>;
@@ -61,6 +90,30 @@ export function extractWhatsAppMessages(payload: unknown): WhatsAppIncomingMessa
         if (typeof candidate.from === "string") message.from = candidate.from;
         if (isRecord(candidate.text) && typeof candidate.text.body === "string") {
           message.text = { body: candidate.text.body };
+        }
+        if (isRecord(candidate.interactive)) {
+          const interactive: NonNullable<WhatsAppIncomingMessage["interactive"]> = {};
+          if (typeof candidate.interactive.type === "string") interactive.type = candidate.interactive.type;
+          if (isRecord(candidate.interactive.button_reply) && typeof candidate.interactive.button_reply.id === "string") {
+            interactive.button_reply = {
+              id: candidate.interactive.button_reply.id,
+              ...(typeof candidate.interactive.button_reply.title === "string"
+                ? { title: candidate.interactive.button_reply.title }
+                : {}),
+            };
+          }
+          if (isRecord(candidate.interactive.list_reply) && typeof candidate.interactive.list_reply.id === "string") {
+            interactive.list_reply = {
+              id: candidate.interactive.list_reply.id,
+              ...(typeof candidate.interactive.list_reply.title === "string"
+                ? { title: candidate.interactive.list_reply.title }
+                : {}),
+              ...(typeof candidate.interactive.list_reply.description === "string"
+                ? { description: candidate.interactive.list_reply.description }
+                : {}),
+            };
+          }
+          if (interactive.button_reply || interactive.list_reply) message.interactive = interactive;
         }
         for (const mediaType of ["image", "document", "audio"] as const) {
           const source = candidate[mediaType];
@@ -102,7 +155,81 @@ function parseAssignments(value: string): Array<{ field: string; value: string }
 
 export function parseWhatsAppCommand(text: string): WhatsAppCommand | null {
   const value = text.trim();
-  if (/^(help|start|menu|hi|hello|hey)$/i.test(value)) return { kind: "help" };
+  const scopedAction = /^qp:(review|review_page|review_more|edit|cancel_pending|confirm_private|confirm_share):(\d+)(?::(\d+))?$/i.exec(value);
+  if (scopedAction) {
+    const actionName = scopedAction[1]!.toLowerCase();
+    const submissionId = Number(scopedAction[2]);
+    const itemNumber = Number(scopedAction[3] ?? 0);
+    if (Number.isSafeInteger(submissionId) && submissionId > 0) {
+      if (actionName === "cancel_pending" && !scopedAction[3]) {
+        return { kind: "cancel_pending", submissionId };
+      }
+      if (scopedAction[3] && Number.isSafeInteger(itemNumber) && itemNumber > 0) {
+        switch (actionName) {
+          case "review":
+            return { kind: "review_item", submissionId, itemNumber };
+          case "review_page":
+            return { kind: "review_page", submissionId, page: Math.max(1, Math.min(5, itemNumber)) };
+          case "review_more":
+            return { kind: "review_more", submissionId, itemNumber };
+          case "edit":
+            return { kind: "edit_item", submissionId, itemNumber };
+          case "confirm_private":
+            return { kind: "confirm", submissionId, itemNumber, shareWithNetwork: false };
+          case "confirm_share":
+            return { kind: "confirm", submissionId, itemNumber, shareWithNetwork: true };
+        }
+      }
+    }
+  }
+  const action = /^qp:(menu|add|view|remove|view_page|remove_page|view_select|remove_select|remove_confirm|review|review_page|review_more|edit|cancel_pending|confirm_private|confirm_share)(?::(\d+))?$/i.exec(value);
+  if (action) {
+    const number = Number(action[2] ?? 1);
+    switch (action[1]!.toLowerCase()) {
+      case "menu":
+        return { kind: "help" };
+      case "add":
+        return { kind: "add_listing" };
+      case "view":
+        return { kind: "view_listings", page: 1 };
+      case "remove":
+        return { kind: "remove_listing", page: 1 };
+      case "view_page":
+        return { kind: "view_listings", page: Math.max(1, Math.min(100, number)) };
+      case "remove_page":
+        return { kind: "remove_listing", page: Math.max(1, Math.min(100, number)) };
+      case "view_select":
+        return Number.isSafeInteger(number) && number > 0 ? { kind: "view_listing", listingId: number } : null;
+      case "remove_select":
+        return Number.isSafeInteger(number) && number > 0 ? { kind: "choose_listing_for_removal", listingId: number } : null;
+      case "remove_confirm":
+        return Number.isSafeInteger(number) && number > 0 ? { kind: "confirm_remove_listing", listingId: number } : null;
+      case "review":
+        return Number.isSafeInteger(number) && number > 0 ? { kind: "review_item", itemNumber: number } : null;
+      case "review_page":
+        return { kind: "review_page", page: Math.max(1, Math.min(5, number)) };
+      case "review_more":
+        return Number.isSafeInteger(number) && number > 0 ? { kind: "review_more", itemNumber: number } : null;
+      case "edit":
+        return Number.isSafeInteger(number) && number > 0 ? { kind: "edit_item", itemNumber: number } : null;
+      case "cancel_pending":
+        return { kind: "cancel_pending" };
+      case "confirm_private":
+        return Number.isSafeInteger(number) && number > 0
+          ? { kind: "confirm", itemNumber: number, shareWithNetwork: false }
+          : null;
+      case "confirm_share":
+        return Number.isSafeInteger(number) && number > 0
+          ? { kind: "confirm", itemNumber: number, shareWithNetwork: true }
+          : null;
+    }
+  }
+  if (/^(1|add listing|add a listing)$/i.test(value)) return { kind: "add_listing" };
+  if (/^(2|remove listing|remove a listing)$/i.test(value)) return { kind: "remove_listing", page: 1 };
+  if (/^(3|view listings|view my listings)$/i.test(value)) return { kind: "view_listings", page: 1 };
+  if (/^(help|start|menu)$/i.test(value) || /^(hi|hello|hey|greetings|good morning|good afternoon|good evening)(?:[\s,!?.].*)?$/i.test(value)) {
+    return { kind: "help" };
+  }
   if (/^cancel$/i.test(value)) return { kind: "cancel" };
 
   const list = /^list(?:\s+(\d+))?$/i.exec(value);
@@ -136,6 +263,8 @@ export function parseWhatsAppCommand(text: string): WhatsAppCommand | null {
 }
 
 export function getWhatsAppMessageText(message: WhatsAppIncomingMessage): string {
+  if (message.interactive?.button_reply?.id) return message.interactive.button_reply.id;
+  if (message.interactive?.list_reply?.id) return message.interactive.list_reply.id;
   if (message.text?.body) return message.text.body.trim();
   const media = message.image ?? message.document ?? message.audio;
   return media?.caption?.trim() ?? "";

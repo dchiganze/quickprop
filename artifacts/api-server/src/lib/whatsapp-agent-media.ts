@@ -1,7 +1,7 @@
 import path from "node:path";
 import { ReplitConnectors } from "@replit/connectors-sdk";
 import { storePrivateUploadForAgent } from "../routes/storage";
-import type { WhatsAppIncomingMessage, WhatsAppMediaPayload } from "./agent-network-whatsapp";
+import type { WhatsAppBotReply, WhatsAppIncomingMessage, WhatsAppMediaPayload } from "./agent-network-whatsapp";
 
 const connectors = new ReplitConnectors();
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
@@ -136,21 +136,83 @@ export async function downloadWhatsAppAttachment(
   return { bytes, fileName, contentType: mediaType.contentType };
 }
 
-export async function sendWhatsAppText(phoneNumberId: string, recipient: string, body: string): Promise<void> {
+export function buildWhatsAppMessagePayload(recipient: string, reply: WhatsAppBotReply): Record<string, unknown> {
+  if (reply.kind === "text") {
+    return {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to: recipient,
+      type: "text",
+      text: { preview_url: false, body: reply.body.slice(0, 4000) },
+    };
+  }
+  if (reply.kind === "buttons") {
+    if (reply.buttons.length < 1 || reply.buttons.length > 3) {
+      throw new Error("WhatsApp reply messages must contain between one and three buttons.");
+    }
+    return {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to: recipient,
+      type: "interactive",
+      interactive: {
+        type: "button",
+        body: { text: reply.body.slice(0, 1024) },
+        ...(reply.footer ? { footer: { text: reply.footer.slice(0, 60) } } : {}),
+        action: {
+          buttons: reply.buttons.map((button) => ({
+            type: "reply",
+            reply: { id: button.id.slice(0, 256), title: button.title.slice(0, 20) },
+          })),
+        },
+      },
+    };
+  }
+  const rows = reply.sections.flatMap((section) => section.rows);
+  if (!rows.length || rows.length > 10) {
+    throw new Error("WhatsApp list messages must contain between one and ten rows.");
+  }
+  return {
+    messaging_product: "whatsapp",
+    recipient_type: "individual",
+    to: recipient,
+    type: "interactive",
+    interactive: {
+      type: "list",
+      body: { text: reply.body.slice(0, 1024) },
+      ...(reply.footer ? { footer: { text: reply.footer.slice(0, 60) } } : {}),
+      action: {
+        button: reply.buttonText.slice(0, 20),
+        sections: reply.sections.map((section) => ({
+          title: section.title.slice(0, 24),
+          rows: section.rows.map((row) => ({
+            id: row.id.slice(0, 200),
+            title: row.title.slice(0, 24),
+            ...(row.description ? { description: row.description.slice(0, 72) } : {}),
+          })),
+        })),
+      },
+    },
+  };
+}
+
+export async function sendWhatsAppReply(
+  phoneNumberId: string,
+  recipient: string,
+  reply: WhatsAppBotReply,
+): Promise<void> {
   const response = await connectors.proxy(
     "whatsapp-business",
     `/${apiVersion()}/${encodeURIComponent(phoneNumberId)}/messages`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        messaging_product: "whatsapp",
-        recipient_type: "individual",
-        to: recipient,
-        type: "text",
-        text: { preview_url: false, body: body.slice(0, 4000) },
-      }),
+      body: JSON.stringify(buildWhatsAppMessagePayload(recipient, reply)),
     },
   );
   if (!response.ok) throw new Error(`WhatsApp message delivery failed (${response.status}).`);
+}
+
+export async function sendWhatsAppText(phoneNumberId: string, recipient: string, body: string): Promise<void> {
+  return sendWhatsAppReply(phoneNumberId, recipient, { kind: "text", body });
 }

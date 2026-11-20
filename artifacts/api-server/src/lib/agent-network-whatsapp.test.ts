@@ -51,10 +51,45 @@ test("webhook parser extracts only supported message metadata from a Meta batch"
   assert.equal(messages[1].document?.filename, "listing.pdf");
   assert.equal("untrusted_extra" in (messages[1].document ?? {}), false);
   assert.equal(getWhatsAppMessageText(messages[1]), "Please add this");
+  const buttonMessage = extractWhatsAppMessages({
+    object: "whatsapp_business_account",
+    entry: [{
+      changes: [{
+        value: {
+          messages: [{
+            id: "wamid.button",
+            from: "263771234567",
+            type: "interactive",
+            interactive: { type: "button_reply", button_reply: { id: "qp:add", title: "Add listing" } },
+          }],
+        },
+      }],
+    }],
+  });
+  assert.equal(buttonMessage[0]?.interactive?.button_reply?.id, "qp:add");
+  assert.equal(getWhatsAppMessageText(buttonMessage[0]!), "qp:add");
   assert.deepEqual(extractWhatsAppMessages({ object: "wrong", entry: [] }), []);
 });
 
 test("WhatsApp commands are explicit and update fields use semicolon separators", () => {
+  assert.deepEqual(parseWhatsAppCommand("qp:confirm_share:2"), {
+    kind: "confirm",
+    itemNumber: 2,
+    shareWithNetwork: true,
+  });
+  assert.deepEqual(parseWhatsAppCommand("qp:confirm_share:18:2"), {
+    kind: "confirm",
+    submissionId: 18,
+    itemNumber: 2,
+    shareWithNetwork: true,
+  });
+  assert.deepEqual(parseWhatsAppCommand("qp:review_page:18:2"), {
+    kind: "review_page",
+    submissionId: 18,
+    page: 2,
+  });
+  assert.deepEqual(parseWhatsAppCommand("qp:view_select:44"), { kind: "view_listing", listingId: 44 });
+  assert.deepEqual(parseWhatsAppCommand("2"), { kind: "remove_listing", page: 1 });
   assert.deepEqual(parseWhatsAppCommand("CONFIRM 2 SHARE"), {
     kind: "confirm",
     itemNumber: 2,
@@ -69,7 +104,7 @@ test("WhatsApp commands are explicit and update fields use semicolon separators"
     ],
   });
   assert.deepEqual(parseWhatsAppCommand("list 2"), { kind: "list", page: 2 });
-  for (const greeting of ["hi", "hello", "hey", "HELP", "start", "menu"]) {
+  for (const greeting of ["hi", "hello", "hey", "good morning", "Hi Douglas!", "HELP", "start", "menu"]) {
     assert.deepEqual(parseWhatsAppCommand(greeting), { kind: "help" });
   }
 });
