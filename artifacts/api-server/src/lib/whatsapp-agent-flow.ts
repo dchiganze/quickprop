@@ -58,7 +58,7 @@ function mainMenuReply(agent: NetworkAgent): WhatsAppBotReply {
 
 function addListingReply(): WhatsAppBotReply {
   return buttonsReply(
-    "Send the listing details as text, a photo, PDF, spreadsheet, or voice note. I’ll show you a review before anything is saved. You can also type a property search or buyer requirement.",
+    "Send listing details as text, a photo, PDF, spreadsheet, or voice note. I’ll tell you what I understood and show a review. Nothing is saved or shared until you choose an action. You can also type a property search or buyer request.",
     [
       { id: "qp:view", title: "View listings" },
       { id: "qp:remove", title: "Remove listing" },
@@ -96,11 +96,18 @@ function summaryForItem(item: AgentNetworkExtraction["items"][number], number: n
   if (item.reviewStatus === "confirmed") return `${number}. Saved`;
   const data = itemData(item);
   if (item.intent === "property") {
+    const title = typeof data.title === "string" && data.title.trim() ? data.title.trim() : "title missing";
     const price = typeof data.price === "number" ? `${String(data.currency ?? "USD")} ${data.price.toLocaleString()}` : "price missing";
     const location = [data.suburb, data.city].filter((part) => typeof part === "string" && part.trim()).join(", ");
     const beds = typeof data.bedrooms === "number" ? ` · ${data.bedrooms} beds` : "";
     const features = Array.isArray(data.features) ? data.features.slice(0, 3).join(", ") : "";
-    return `${number}. Listing — ${String(data.title ?? "Untitled")} · ${price}${location ? ` · ${location}` : ""}${beds}${features ? ` · ${features}` : ""}`;
+    const propertyType = typeof data.propertyType === "string" && data.propertyType.trim()
+      ? ` · ${data.propertyType.trim()}`
+      : "";
+    const listingType = typeof data.listingType === "string" && data.listingType.trim()
+      ? ` for ${data.listingType.trim()}`
+      : "";
+    return `${number}. Listing — ${title}${propertyType}${listingType} · ${price}${location ? ` · ${location}` : ""}${beds}${features ? ` · ${features}` : ""}`;
   }
   if (item.intent === "buyer_requirement") {
     const budget = [
@@ -113,7 +120,19 @@ function summaryForItem(item: AgentNetworkExtraction["items"][number], number: n
   return `${number}. I need clarification: ${item.clarificationQuestion || "send this again starting with Listing: or Buyer requirement:"}`;
 }
 
-function previewReply(
+function describeExtractedItems(items: AgentNetworkExtraction["items"]): string {
+  const listingCount = items.filter((item) => item.intent === "property").length;
+  const buyerRequestCount = items.filter((item) => item.intent === "buyer_requirement").length;
+  const clarificationCount = items.filter((item) => item.intent === "unknown").length;
+  const descriptions = [
+    listingCount ? `${listingCount} listing${listingCount === 1 ? "" : "s"}` : "",
+    buyerRequestCount ? `${buyerRequestCount} buyer request${buyerRequestCount === 1 ? "" : "s"}` : "",
+    clarificationCount ? `${clarificationCount} item${clarificationCount === 1 ? "" : "s"} needing details` : "",
+  ].filter(Boolean);
+  return `I found ${descriptions.join(", ")} to review.`;
+}
+
+export function previewReply(
   extraction: AgentNetworkExtraction | null,
   page = 1,
   intro?: string,
@@ -123,12 +142,13 @@ function previewReply(
   if (!items.length) {
     return menuReply([
       intro,
-      "I could not identify a listing or buyer requirement. Please resend with a short note starting “Listing:” or “Buyer requirement:”.",
+      "I couldn’t identify a listing or buyer request, so nothing was saved. Please resend with a short note starting “Listing:” or “Buyer requirement:”.",
     ].filter(Boolean).join("\n"));
   }
   const pageItems = items.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-  if (!pageItems.length) return menuReply(`There are no extracted items on page ${page}.`);
+  if (!pageItems.length) return menuReply(`There are no items on page ${page}. Use the page buttons to navigate, or send HELP for the main menu.`);
   const lastPage = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
+  const pendingItems = items.filter((item) => item.reviewStatus === "needs_review");
   const pendingRows = pageItems.flatMap((item, index) => {
     const itemNumber = (page - 1) * PAGE_SIZE + index + 1;
     if (item.reviewStatus !== "needs_review") return [];
@@ -158,12 +178,30 @@ function previewReply(
       title: "Next page",
     }] : []),
   ];
+  const confirmedCount = items.filter((item) => item.reviewStatus === "confirmed").length;
+  const pendingCount = pendingItems.length;
+  const skippedCount = items.filter((item) => item.reviewStatus === "skipped").length;
+  const statusLine = pendingCount > 0
+    ? confirmedCount > 0
+      ? `${confirmedCount} item${confirmedCount === 1 ? "" : "s"} already confirmed; ${pendingCount} still waiting for review.`
+      : "Nothing has been saved or shared yet."
+    : confirmedCount > 0
+      ? `${confirmedCount} item${confirmedCount === 1 ? "" : "s"} confirmed and saved${skippedCount ? `; ${skippedCount} skipped and not saved` : ""}.`
+      : `No items are waiting for review${skippedCount ? `; ${skippedCount} skipped and not saved` : ""}.`;
+  const itemSummary = pendingCount > 0
+    ? describeExtractedItems(pendingItems)
+    : `This message contained ${describeExtractedItems(items).replace(/^I found /, "").replace(/ to review\.$/, ".")}`;
   const body = [
     intro,
-    `QuickProp found ${items.length} item${items.length === 1 ? "" : "s"} (page ${page}/${lastPage}). Nothing has been saved or published.`,
-    "Choose an item to review its save options.",
+    `${itemSummary} Page ${page} of ${lastPage}.`,
+    statusLine,
+    pendingRows.length
+      ? "Tap “Choose item” below to see what I understood and decide what to do next."
+      : pendingCount > 0
+        ? "There is nothing to review on this page. Use Next page to continue."
+        : "You can add another listing or view your saved listings below.",
   ].filter(Boolean).join("\n");
-  if (!pendingRows.length) {
+  if (pendingCount === 0) {
     return buttonsReply(body, [
       { id: "qp:add", title: "Add listing" },
       { id: "qp:view", title: "View listings" },
@@ -173,19 +211,19 @@ function previewReply(
   return {
     kind: "list",
     body,
-    buttonText: "Choose item",
+    buttonText: pendingRows.length ? "Choose item" : "Page options",
     sections: [{ title: `Review items ${page}/${lastPage}`, rows: [...pendingRows, ...navRows].slice(0, 10) }],
   };
 }
 
-function reviewItemReply(
+export function reviewItemReply(
   item: AgentNetworkExtraction["items"][number],
   itemNumber: number,
   submissionId: number,
 ): WhatsAppBotReply {
   if (item.intent === "unknown") {
     return buttonsReply(
-      `I need a little more detail for item ${itemNumber}. ${item.clarificationQuestion || "Please resend it starting with Listing: or Buyer requirement:"}`,
+      `I couldn’t identify item ${itemNumber} clearly, so nothing was saved. ${item.clarificationQuestion || "Please resend it starting with Listing: or Buyer requirement:"}`,
       [
         { id: "qp:add", title: "Resend details" },
         { id: `qp:review_page:${submissionId}:1`, title: "Review items" },
@@ -206,10 +244,10 @@ function reviewItemReply(
       { id: `qp:review_more:${submissionId}:${itemNumber}`, title: "More options" },
     ];
   const actionNote = property
-    ? "“Publish listing” opts it into Agent Network matching; it does not make it public."
-    : "Nothing has been saved yet. Choose an option below.";
+    ? "Nothing has been saved or shared yet. “Publish listing” shares it for Agent Network matching only, not publicly. Choose “Edit this listing” to correct details, or “More options” to save privately or cancel."
+    : "Nothing has been saved yet. “Save privately” keeps this buyer request on your profile. Choose “Edit requirement” to correct details, or “More options” to cancel.";
   return buttonsReply(
-    `${summaryForItem(item, itemNumber)}\n\n${actionNote}`,
+    `I understood this as:\n${summaryForItem(item, itemNumber)}\n\n${actionNote}`,
     buttons,
   );
 }
@@ -228,7 +266,13 @@ function moreReviewOptionsReply(
   ];
   return {
     kind: "list",
-    body: `More options for item ${itemNumber}.`,
+    body: [
+      `More options for item ${itemNumber}.`,
+      item.intent === "property"
+        ? "Save privately keeps the listing as a draft on your profile. Cancel all items discards every pending item."
+        : "Cancel all items discards every pending item.",
+      "Choose Back to item to return to the extracted details.",
+    ].join("\n"),
     buttonText: "More options",
     sections: [{
       title: "Submission actions",
@@ -335,7 +379,7 @@ async function createWhatsAppSubmission(
       gte(agentNetworkSubmissionsTable.createdAt, hourAgo),
     ));
   if ((recentCount?.count ?? 0) >= MAX_EXTRACTIONS_PER_HOUR) {
-    return { submissionId: 0, reply: menuReply("You have reached the AI review limit. Please try again in an hour.") };
+    return { submissionId: 0, reply: menuReply("I received your message, but reached the hourly AI review limit. Nothing was saved. Please try again in an hour.") };
   }
 
   let attachments: AgentNetworkAttachment[] = [];
@@ -359,11 +403,11 @@ async function createWhatsAppSubmission(
   } else if (message.type !== "text") {
     return {
       submissionId: 0,
-      reply: menuReply("I can read text, JPEG/PNG, PDF, CSV/Excel spreadsheets, and voice notes. Please send one of those formats."),
+      reply: menuReply("I can’t read this format, so nothing was saved. Send text, a JPEG/PNG photo, PDF, CSV/Excel spreadsheet, or voice note."),
     };
   }
   if (!messageText && !files.length) {
-    return { submissionId: 0, reply: menuReply("Please include listing details or buyer requirements in the message.") };
+    return { submissionId: 0, reply: menuReply("I didn’t receive any listing details or buyer request, so nothing was saved. Send the details as text or attach a supported file.") };
   }
 
   const [submission] = await db.insert(agentNetworkSubmissionsTable).values({
@@ -381,7 +425,14 @@ async function createWhatsAppSubmission(
       status: "needs_review",
       updatedAt: new Date(),
     }).where(eq(agentNetworkSubmissionsTable.id, submission.id)).returning();
-    return { submissionId: row.id, reply: previewReply(extraction, 1, undefined, row.id) };
+    const intro = message.type === "audio"
+      ? "Voice note received."
+      : message.type === "image"
+        ? "Photo received."
+        : message.type === "document"
+          ? "File received."
+          : "Message received.";
+    return { submissionId: row.id, reply: previewReply(extraction, 1, intro, row.id) };
   } catch (error) {
     await db.update(agentNetworkSubmissionsTable).set({
       status: "failed",
@@ -455,8 +506,8 @@ async function listingSelectionReply(
   const available = mode === "remove" ? allListings.filter(canWithdrawListing) : allListings;
   if (!available.length) {
     return menuReply(mode === "remove"
-      ? "You have no active listings to remove."
-      : "You don’t have any listings saved on your agent profile yet.");
+      ? "You have no active listings to remove. Choose View listings to check saved listings, or Add listing to create one."
+      : "You don’t have any listings saved on your agent profile yet. Choose Add listing to create your first one.");
   }
   const safePage = Math.max(1, Math.min(100, page));
   const start = (safePage - 1) * LISTING_PAGE_SIZE;
@@ -623,27 +674,27 @@ async function handleCommand(agent: NetworkAgent, command: WhatsAppCommand): Pro
   if (command.kind === "review_item" || command.kind === "review_page" || command.kind === "review_more"
     || command.kind === "edit_item" || command.kind === "cancel_pending") {
     const submission = await pendingSubmission(agent.id, command.submissionId);
-    if (!submission) return menuReply("There are no items waiting for review.");
+    if (!submission) return menuReply("There are no items waiting for review. Send a new listing or buyer request to start.");
     const extraction = submission.extraction as AgentNetworkExtraction | null;
     if (command.kind === "review_page") return previewReply(extraction, command.page, undefined, submission.id);
     if (command.kind === "review_item") {
       const item = extraction?.items[command.itemNumber - 1];
       return item
         ? reviewItemReply(item, command.itemNumber, submission.id)
-        : menuReply("That item is no longer waiting for review.");
+        : menuReply("That item is no longer waiting for review. Choose View listings to check saved listings, or send a new item.");
     }
     if (command.kind === "review_more") {
       const item = extraction?.items[command.itemNumber - 1];
       return item
         ? moreReviewOptionsReply(item, command.itemNumber, submission.id)
-        : menuReply("That item is no longer waiting for review.");
+        : menuReply("That item is no longer waiting for review. Choose View listings to check saved listings, or send a new item.");
     }
     if (command.kind === "edit_item") {
       const item = extraction?.items[command.itemNumber - 1];
-      if (!item) return menuReply("That item is no longer waiting for review.");
+      if (!item) return menuReply("That item is no longer waiting for review. Choose View listings to check saved listings, or send a new item.");
       if (item.intent === "unknown") {
         return buttonsReply(
-          "Please resend this item as text or an attachment, starting with “Listing:” or “Buyer requirement:”.",
+          "I couldn’t identify this as a listing or buyer request. Nothing was saved. Resend it as text or an attachment starting with “Listing:” or “Buyer requirement:”.",
           [
             { id: "qp:add", title: "Resend details" },
             { id: `qp:review_page:${submission.id}:1`, title: "Review items" },
@@ -661,16 +712,16 @@ async function handleCommand(agent: NetworkAgent, command: WhatsAppCommand): Pro
       );
     }
     const cancelled = await cancelAgentNetworkSubmissionForAgent(agent, submission.id);
-    return menuReply(cancelled ? "Pending items cancelled. Nothing was saved or published." : "There are no pending items to cancel.");
+    return menuReply(cancelled ? "Pending items cancelled. No additional items were saved or shared." : "There are no pending items to cancel. Send a new listing or buyer request to start.");
   }
 
   const submission = await pendingSubmission(agent.id, command.kind === "confirm" ? command.submissionId : undefined);
   if (command.kind === "cancel") {
-    if (!submission) return menuReply("There are no pending items to cancel.");
+    if (!submission) return menuReply("There are no pending items to cancel. Send a new listing or buyer request to start.");
     const cancelled = await cancelAgentNetworkSubmissionForAgent(agent, submission.id);
-    return menuReply(cancelled ? "Pending items cancelled. Nothing was saved or published." : "There are no pending items to cancel.");
+    return menuReply(cancelled ? "Pending items cancelled. No additional items were saved or shared." : "There are no pending items to cancel. Send a new listing or buyer request to start.");
   }
-  if (!submission) return menuReply("There are no pending items. Send a listing or buyer requirement to start a new review.");
+  if (!submission) return menuReply("There are no pending items. Send a listing or buyer request to start a new review.");
   const extraction = submission.extraction as AgentNetworkExtraction | null;
   if (command.kind === "list") return previewReply(extraction, command.page, undefined, submission.id);
   if (command.kind === "update") {
@@ -680,7 +731,7 @@ async function handleCommand(agent: NetworkAgent, command: WhatsAppCommand): Pro
   const itemIndex = command.itemNumber - 1;
   const item = extraction?.items[itemIndex];
   if (!item || item.reviewStatus !== "needs_review") {
-    return menuReply("That item is not pending. Choose Review items to see what still needs attention.");
+    return menuReply("That item is no longer waiting for review. Choose View listings to check saved listings, or send a new item.");
   }
   if (item.intent !== "property" && item.intent !== "buyer_requirement") {
     return menuReply(`I need more detail before saving item ${command.itemNumber}. ${item.clarificationQuestion ?? "Resend it starting with Listing: or Buyer requirement:"}`);
@@ -693,24 +744,25 @@ async function handleCommand(agent: NetworkAgent, command: WhatsAppCommand): Pro
       shareWithNetwork: item.intent === "property" && command.shareWithNetwork,
     });
     if (result.recordType === "property") {
-      const sharing = command.shareWithNetwork
-        ? " It is opted into Agent Network matching, but is not public."
-        : " It remains a private draft.";
-      return buttonsReply(`Listing saved as a draft.${sharing}`, [
+      const status = command.shareWithNetwork
+        ? "It is shared for Agent Network matching only; it is not public."
+        : "It is private and has not been shared for matching or made public.";
+      return buttonsReply(`Listing saved as a draft. ${status}`, [
         { id: `qp:review_page:${submission.id}:1`, title: "Review remaining" },
         { id: "qp:add", title: "Add listing" },
         { id: "qp:menu", title: "Main menu" },
       ]);
     }
-    return buttonsReply(`Buyer requirement saved privately.\n${formatMatches(result)}`, [
+    return buttonsReply(`Buyer request saved privately on your profile. It is not public.\n${formatMatches(result)}`, [
       { id: `qp:review_page:${submission.id}:1`, title: "Review remaining" },
       { id: "qp:view", title: "View listings" },
       { id: "qp:menu", title: "Main menu" },
     ]);
   } catch (error) {
     if (error instanceof AgentNetworkConfirmationError) {
-      return buttonsReply(error.message, [
-        { id: `qp:edit:${submission.id}:${command.itemNumber}`, title: item.intent === "property" ? "Edit this listing" : "Edit requirement" },
+      const editTitle = item.intent === "property" ? "Edit this listing" : "Edit requirement";
+      return buttonsReply(`${error.message}\nNo new changes were saved. Choose “${editTitle}” to correct details, then review again.`, [
+        { id: `qp:edit:${submission.id}:${command.itemNumber}`, title: editTitle },
         { id: `qp:review:${submission.id}:${command.itemNumber}`, title: "Review item" },
         { id: "qp:menu", title: "Main menu" },
       ]);
@@ -740,10 +792,12 @@ export async function processWhatsAppAgentMessage(
   } catch (error) {
     if (error instanceof AttachmentSetupError) {
       return {
-        reply: menuReply("Attachment reading is not set up yet. Text messages can be reviewed now; an administrator must finish the secure Meta media setup before I can read files or voice notes."),
+        reply: menuReply("I received the attachment, but secure media reading is not set up yet, so I couldn’t review it. Nothing was saved. Text messages can be reviewed now; ask your administrator to finish Meta media setup before sending files or voice notes."),
       };
     }
-    if (error instanceof AttachmentReadError) return { reply: menuReply(error.message) };
+    if (error instanceof AttachmentReadError) {
+      return { reply: menuReply(`${error.message} Nothing was saved. Please resend the attachment or send its details as text.`) };
+    }
     throw error;
   }
 }

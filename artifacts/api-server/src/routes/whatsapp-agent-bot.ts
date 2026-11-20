@@ -21,7 +21,7 @@ const router: IRouter = Router();
 const CLAIM_RECOVERY_MS = 5 * 60 * 1000;
 const PROCESSING_FAILURE_REPLY: WhatsAppBotReply = {
   kind: "buttons",
-  body: "I received your message, but couldn't finish processing it. Please try again. No listing or requirement was published.",
+  body: "I received your message, but couldn’t finish processing it. Nothing was saved or shared. Please try again with clearer text or resend the file. If it happens again, send HELP.",
   buttons: [
     { id: "qp:add", title: "Add listing" },
     { id: "qp:view", title: "View listings" },
