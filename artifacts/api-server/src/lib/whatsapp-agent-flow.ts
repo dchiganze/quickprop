@@ -196,33 +196,43 @@ function reviewItemReply(
   const property = item.intent === "property";
   const buttons = property
     ? [
-      { id: `qp:confirm_private:${submissionId}:${itemNumber}`, title: "Save privately" },
-      { id: `qp:confirm_share:${submissionId}:${itemNumber}`, title: "Share to network" },
+      { id: `qp:confirm_share:${submissionId}:${itemNumber}`, title: "Publish listing" },
+      { id: `qp:edit:${submissionId}:${itemNumber}`, title: "Edit this listing" },
       { id: `qp:review_more:${submissionId}:${itemNumber}`, title: "More options" },
     ]
     : [
       { id: `qp:confirm_private:${submissionId}:${itemNumber}`, title: "Save privately" },
-      { id: `qp:edit:${submissionId}:${itemNumber}`, title: "Edit details" },
-      { id: `qp:cancel_pending:${submissionId}`, title: "Cancel all" },
+      { id: `qp:edit:${submissionId}:${itemNumber}`, title: "Edit requirement" },
+      { id: `qp:review_more:${submissionId}:${itemNumber}`, title: "More options" },
     ];
+  const actionNote = property
+    ? "“Publish listing” opts it into Agent Network matching; it does not make it public."
+    : "Nothing has been saved yet. Choose an option below.";
   return buttonsReply(
-    `${summaryForItem(item, itemNumber)}\n\nNothing has been saved yet. Choose an option below.`,
+    `${summaryForItem(item, itemNumber)}\n\n${actionNote}`,
     buttons,
   );
 }
 
-function moreReviewOptionsReply(itemNumber: number, submissionId: number): WhatsAppBotReply {
+function moreReviewOptionsReply(
+  item: AgentNetworkExtraction["items"][number],
+  itemNumber: number,
+  submissionId: number,
+): WhatsAppBotReply {
+  const rows = [
+    ...(item.intent === "property"
+      ? [{ id: `qp:confirm_private:${submissionId}:${itemNumber}`, title: "Save privately" }]
+      : []),
+    { id: `qp:cancel_pending:${submissionId}`, title: "Cancel all items" },
+    { id: `qp:review:${submissionId}:${itemNumber}`, title: "Back to item" },
+  ];
   return {
     kind: "list",
     body: `More options for item ${itemNumber}.`,
     buttonText: "More options",
     sections: [{
       title: "Submission actions",
-      rows: [
-        { id: `qp:edit:${submissionId}:${itemNumber}`, title: "Edit details" },
-        { id: `qp:cancel_pending:${submissionId}`, title: "Cancel all items" },
-        { id: `qp:review:${submissionId}:${itemNumber}`, title: "Back to item" },
-      ],
+      rows,
     }],
   };
 }
@@ -622,7 +632,12 @@ async function handleCommand(agent: NetworkAgent, command: WhatsAppCommand): Pro
         ? reviewItemReply(item, command.itemNumber, submission.id)
         : menuReply("That item is no longer waiting for review.");
     }
-    if (command.kind === "review_more") return moreReviewOptionsReply(command.itemNumber, submission.id);
+    if (command.kind === "review_more") {
+      const item = extraction?.items[command.itemNumber - 1];
+      return item
+        ? moreReviewOptionsReply(item, command.itemNumber, submission.id)
+        : menuReply("That item is no longer waiting for review.");
+    }
     if (command.kind === "edit_item") {
       const item = extraction?.items[command.itemNumber - 1];
       if (!item) return menuReply("That item is no longer waiting for review.");
@@ -693,7 +708,13 @@ async function handleCommand(agent: NetworkAgent, command: WhatsAppCommand): Pro
       { id: "qp:menu", title: "Main menu" },
     ]);
   } catch (error) {
-    if (error instanceof AgentNetworkConfirmationError) return menuReply(error.message);
+    if (error instanceof AgentNetworkConfirmationError) {
+      return buttonsReply(error.message, [
+        { id: `qp:edit:${submission.id}:${command.itemNumber}`, title: item.intent === "property" ? "Edit this listing" : "Edit requirement" },
+        { id: `qp:review:${submission.id}:${command.itemNumber}`, title: "Review item" },
+        { id: "qp:menu", title: "Main menu" },
+      ]);
+    }
     throw error;
   }
 }
