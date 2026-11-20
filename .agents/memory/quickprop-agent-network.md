@@ -9,6 +9,12 @@ The Replit WhatsApp Business connection can send Graph API messages, but inbound
 
 **How to apply:** Keep WhatsApp routes fail-closed until the webhook secrets are configured. Use the connected integration for replies, the separate media token only for attachment downloads, and keep the Agent Network review-and-confirm step before saving any listing or buyer requirement.
 
+The QuickProp WhatsApp bot is only for licensed agents.
+
+**Why:** The user stated this audience boundary.
+
+**How to apply:** Treat bot commands and collaboration-listing discovery as agent-only. Keep access tied to a licensed agent profile and do not expose agent collaboration inventory through a public or buyer flow.
+
 To subscribe the production app to a WABA, use Graph API Explorer with `POST /{WABA_ID}/subscribed_apps`. The numeric QuickProp ID in Business Settings → Messaging accounts is the WABA ID; a successful response is `{"success":true}`. The webhook's `messages` field must also be subscribed.
 
 **Why:** Meta's `subscribed_apps` edge is an action; GET is not the way to create the subscription, and the `selected_asset_id` in a Business Settings URL may not be the WABA ID.
