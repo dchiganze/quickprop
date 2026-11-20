@@ -79,12 +79,16 @@ function retryableGeminiError(error: unknown): boolean {
   for (let depth = 0; depth < 4 && current; depth += 1) {
     if (typeof current !== "object") break;
     const details = current as { status?: unknown; statusCode?: unknown; code?: unknown; cause?: unknown };
+    const message = current instanceof Error ? current.message : "";
     const status = typeof details.status === "number"
       ? details.status
       : typeof details.statusCode === "number"
         ? details.statusCode
         : undefined;
     if (status === 429 || (status !== undefined && status >= 500)) return true;
+    if (/429|rate.?limit|quota|(?:^|\D)5(?:00|02|03|04)(?:\D|$)|temporarily unavailable|overloaded|timed? ?out|fetch failed|network|econn|eai_again|und_err/i.test(message)) {
+      return true;
+    }
     if (typeof details.code === "string" && [
       "ECONNRESET",
       "ETIMEDOUT",
@@ -95,6 +99,37 @@ function retryableGeminiError(error: unknown): boolean {
     current = details.cause;
   }
   return false;
+}
+
+function geminiFailureCategory(error: unknown): string {
+  let current: unknown = error;
+  for (let depth = 0; depth < 4 && current; depth += 1) {
+    if (typeof current !== "object") break;
+    const details = current as { status?: unknown; statusCode?: unknown; code?: unknown; cause?: unknown };
+    const status = typeof details.status === "number"
+      ? details.status
+      : typeof details.statusCode === "number"
+        ? details.statusCode
+        : undefined;
+    const code = typeof details.code === "string" ? details.code.toLowerCase() : "";
+    const message = current instanceof Error ? current.message.toLowerCase() : "";
+    if (status === 429 || /429|rate.?limit|quota/.test(`${code} ${message}`)) return "provider_rate_limited";
+    if (status === 401 || status === 403 || /unauthori[sz]ed|api.?key|permission/.test(`${code} ${message}`)) {
+      return "provider_auth";
+    }
+    if ((status !== undefined && status >= 500)
+      || /(?:^|\D)5(?:00|02|03|04)(?:\D|$)|unavailable|overloaded/.test(`${code} ${message}`)) {
+      return "provider_unavailable";
+    }
+    if (/timeout|timed out|fetch failed|network|econn|eai_again|und_err/.test(`${code} ${message}`)) {
+      return "provider_network";
+    }
+    if (status === 400 || status === 404 || /invalid.*request|bad request|not found/.test(message)) {
+      return "provider_request_invalid";
+    }
+    current = details.cause;
+  }
+  return "provider_unclassified";
 }
 
 async function generateWithTransientRetries<T>(operation: () => Promise<T>, attempts = 3): Promise<T> {
@@ -267,7 +302,7 @@ ${userText}`,
     });
   } catch (error) {
     throw new AgentNetworkExtractionError(
-      "gemini_request_failed",
+      `gemini_request_${geminiFailureCategory(error)}`,
       "The AI extraction service could not process the message.",
       { cause: error },
       attempts,

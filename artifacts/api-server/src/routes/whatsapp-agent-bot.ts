@@ -92,29 +92,58 @@ function safeErrorDetails(error: unknown): {
   causeName?: string;
   causeCode?: string | number;
   causeStatus?: number;
+  failureCode?: string;
+  aiAttempts?: number;
 } {
   let root = error;
-  for (let depth = 0; depth < 4 && root instanceof Error && root.cause; depth += 1) {
-    root = root.cause;
+  let failureCode: string | undefined;
+  let aiAttempts: number | undefined;
+  let causeCode: string | number | undefined;
+  let causeStatus: number | undefined;
+  for (let depth = 0; depth < 4; depth += 1) {
+    if (typeof root !== "object" || root === null) break;
+    const current = root as {
+      diagnosticCode?: unknown;
+      attempts?: unknown;
+      code?: unknown;
+      status?: unknown;
+      statusCode?: unknown;
+      cause?: unknown;
+    };
+    if (!failureCode && typeof current.diagnosticCode === "string"
+      && /^[a-z0-9_]{1,64}$/.test(current.diagnosticCode)) {
+      failureCode = current.diagnosticCode;
+    }
+    if (aiAttempts === undefined && typeof current.attempts === "number") {
+      aiAttempts = current.attempts;
+    }
+    if (causeCode === undefined) {
+      causeCode = typeof current.code === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(current.code)
+        ? current.code
+        : typeof current.code === "number"
+          ? current.code
+          : undefined;
+    }
+    if (causeStatus === undefined) {
+      causeStatus = typeof current.status === "number"
+        ? current.status
+        : typeof current.statusCode === "number"
+          ? current.statusCode
+          : undefined;
+    }
+    if (current.cause === undefined) break;
+    root = current.cause;
   }
-  const details = typeof root === "object" && root !== null
-    ? root as { name?: unknown; code?: unknown; status?: unknown; statusCode?: unknown }
+  const rootDetails = typeof root === "object" && root !== null
+    ? root as { name?: unknown }
     : {};
-  const status = typeof details.status === "number"
-    ? details.status
-    : typeof details.statusCode === "number"
-      ? details.statusCode
-      : undefined;
-  const code = typeof details.code === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(details.code)
-    ? details.code
-    : typeof details.code === "number"
-      ? details.code
-      : undefined;
   return {
     errorName: error instanceof Error ? error.name : "UnknownError",
-    ...(root !== error && typeof details.name === "string" ? { causeName: details.name } : {}),
-    ...(code !== undefined ? { causeCode: code } : {}),
-    ...(status !== undefined ? { causeStatus: status } : {}),
+    ...(root !== error && typeof rootDetails.name === "string" ? { causeName: rootDetails.name } : {}),
+    ...(causeCode !== undefined ? { causeCode } : {}),
+    ...(causeStatus !== undefined ? { causeStatus } : {}),
+    ...(failureCode ? { failureCode } : {}),
+    ...(aiAttempts !== undefined ? { aiAttempts } : {}),
   };
 }
 
