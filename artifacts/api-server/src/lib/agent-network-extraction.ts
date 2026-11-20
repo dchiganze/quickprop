@@ -62,6 +62,43 @@ const extractionSchema = z.object({
   items: z.array(extractionItemSchema).min(1).max(40),
 });
 
+function retryableGeminiError(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 4 && current; depth += 1) {
+    if (typeof current !== "object") break;
+    const details = current as { status?: unknown; statusCode?: unknown; code?: unknown; cause?: unknown };
+    const status = typeof details.status === "number"
+      ? details.status
+      : typeof details.statusCode === "number"
+        ? details.statusCode
+        : undefined;
+    if (status === 429 || (status !== undefined && status >= 500)) return true;
+    if (typeof details.code === "string" && [
+      "ECONNRESET",
+      "ETIMEDOUT",
+      "EAI_AGAIN",
+      "ECONNREFUSED",
+      "UND_ERR_CONNECT_TIMEOUT",
+    ].includes(details.code)) return true;
+    current = details.cause;
+  }
+  return false;
+}
+
+async function generateWithTransientRetries<T>(operation: () => Promise<T>, attempts = 3): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      return await operation();
+    } catch (error) {
+      lastError = error;
+      if (attempt === attempts - 1 || !retryableGeminiError(error)) break;
+      await new Promise((resolve) => setTimeout(resolve, 500 * (2 ** attempt)));
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error(String(lastError));
+}
+
 function parseModelJson(raw: string): unknown {
   const withoutFence = raw.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
   const first = withoutFence.indexOf("{");
@@ -159,7 +196,7 @@ export async function extractAgentNetworkSubmission(input: {
     throw new Error("The message and extracted file text are too long. Send fewer pages or files.");
   }
 
-  const response = await ai.models.generateContent({
+  const response = await generateWithTransientRetries(() => ai.models.generateContent({
     model: "gemini-2.5-flash",
     contents: [{
       role: "user",
@@ -207,9 +244,9 @@ ${userText}`,
     }],
     config: {
       responseMimeType: "application/json",
-      maxOutputTokens: 4096,
+      maxOutputTokens: 8192,
     },
-  });
+  }));
 
   const parsed = extractionSchema.safeParse(parseModelJson(response.text ?? ""));
   if (!parsed.success) {
