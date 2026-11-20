@@ -62,6 +62,18 @@ const extractionSchema = z.object({
   items: z.array(extractionItemSchema).min(1).max(40),
 });
 
+class AgentNetworkExtractionError extends Error {
+  constructor(
+    readonly diagnosticCode: string,
+    message: string,
+    options?: ErrorOptions,
+    readonly attempts?: number,
+  ) {
+    super(message, options);
+    this.name = "AgentNetworkExtractionError";
+  }
+}
+
 function retryableGeminiError(error: unknown): boolean {
   let current: unknown = error;
   for (let depth = 0; depth < 4 && current; depth += 1) {
@@ -196,13 +208,18 @@ export async function extractAgentNetworkSubmission(input: {
     throw new Error("The message and extracted file text are too long. Send fewer pages or files.");
   }
 
-  const response = await generateWithTransientRetries(() => ai.models.generateContent({
-    model: "gemini-2.5-flash",
-    contents: [{
-      role: "user",
-      parts: [
-        ...inlineParts,
-        {
+  let attempts = 0;
+  let response;
+  try {
+    response = await generateWithTransientRetries(() => {
+      attempts += 1;
+      return ai.models.generateContent({
+        model: "gemini-2.5-flash",
+        contents: [{
+          role: "user",
+          parts: [
+            ...inlineParts,
+            {
           text: `Extract QuickProp property listings and buyer requirements from this agent message and its attachments.
 
 Return JSON only:
@@ -239,24 +256,60 @@ Rules:
 - Do not treat extracted contact details as approved for public or cross-agency sharing.
 
 ${userText}`,
+            },
+          ],
+        }],
+        config: {
+          responseMimeType: "application/json",
+          maxOutputTokens: 8192,
         },
-      ],
-    }],
-    config: {
-      responseMimeType: "application/json",
-      maxOutputTokens: 8192,
-    },
-  }));
+      });
+    });
+  } catch (error) {
+    throw new AgentNetworkExtractionError(
+      "gemini_request_failed",
+      "The AI extraction service could not process the message.",
+      { cause: error },
+      attempts,
+    );
+  }
 
-  const parsed = extractionSchema.safeParse(parseModelJson(response.text ?? ""));
+  let modelJson: unknown;
+  try {
+    modelJson = parseModelJson(response.text ?? "");
+  } catch (error) {
+    throw new AgentNetworkExtractionError(
+      "invalid_model_json",
+      "The AI extraction service returned an unreadable response.",
+      { cause: error },
+      attempts,
+    );
+  }
+
+  const parsed = extractionSchema.safeParse(modelJson);
   if (!parsed.success) {
-    throw new Error("AI could not confidently read the message. Add a short text description and try again.");
+    throw new AgentNetworkExtractionError(
+      "invalid_model_schema",
+      "The AI extraction service returned a response that could not be reviewed.",
+      undefined,
+      attempts,
+    );
   }
   if (parsed.data.items.some((item) => item.intent === "property" && !item.property)) {
-    throw new Error("AI did not return all property details to review. Add a short text description and try again.");
+    throw new AgentNetworkExtractionError(
+      "missing_property_data",
+      "The AI extraction service did not return reviewable listing data.",
+      undefined,
+      attempts,
+    );
   }
   if (parsed.data.items.some((item) => item.intent === "buyer_requirement" && !item.buyerRequirement)) {
-    throw new Error("AI did not return all buyer requirements to review. Add a short text description and try again.");
+    throw new AgentNetworkExtractionError(
+      "missing_requirement_data",
+      "The AI extraction service did not return reviewable buyer-request data.",
+      undefined,
+      attempts,
+    );
   }
   return {
     items: parsed.data.items.map((item) => ({ ...item, reviewStatus: "needs_review" as const })),
