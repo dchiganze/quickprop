@@ -94,12 +94,14 @@ function safeErrorDetails(error: unknown): {
   causeStatus?: number;
   failureCode?: string;
   aiAttempts?: number;
+  schemaIssues?: string[];
 } {
   let root = error;
   let failureCode: string | undefined;
   let aiAttempts: number | undefined;
   let causeCode: string | number | undefined;
   let causeStatus: number | undefined;
+  let schemaIssues: string[] | undefined;
   for (let depth = 0; depth < 4; depth += 1) {
     if (typeof root !== "object" || root === null) break;
     const current = root as {
@@ -108,6 +110,7 @@ function safeErrorDetails(error: unknown): {
       code?: unknown;
       status?: unknown;
       statusCode?: unknown;
+      schemaIssues?: unknown;
       cause?: unknown;
     };
     if (!failureCode && typeof current.diagnosticCode === "string"
@@ -131,6 +134,11 @@ function safeErrorDetails(error: unknown): {
           ? current.statusCode
           : undefined;
     }
+    if (schemaIssues === undefined && Array.isArray(current.schemaIssues)) {
+      schemaIssues = current.schemaIssues
+        .filter((issue): issue is string => typeof issue === "string" && /^[a-z0-9_.$:-]{1,120}$/.test(issue))
+        .slice(0, 12);
+    }
     if (current.cause === undefined) break;
     root = current.cause;
   }
@@ -144,6 +152,7 @@ function safeErrorDetails(error: unknown): {
     ...(causeStatus !== undefined ? { causeStatus } : {}),
     ...(failureCode ? { failureCode } : {}),
     ...(aiAttempts !== undefined ? { aiAttempts } : {}),
+    ...(schemaIssues?.length ? { schemaIssues } : {}),
   };
 }
 

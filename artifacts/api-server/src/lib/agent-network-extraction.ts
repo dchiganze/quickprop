@@ -1,7 +1,7 @@
 import { extname } from "node:path";
 import * as XLSX from "xlsx";
-import { z } from "zod";
 import { ai } from "@workspace/integrations-gemini-ai";
+import { safeParseAgentNetworkExtraction } from "./agent-network-extraction-schema";
 
 export type AgentNetworkInputFile = {
   fileName: string;
@@ -9,65 +9,13 @@ export type AgentNetworkInputFile = {
   bytes: Buffer;
 };
 
-const propertyExtractionSchema = z.object({
-  title: z.string().nullable().default(null),
-  description: z.string().nullable().default(null),
-  propertyType: z.string().nullable().default(null),
-  listingType: z.enum(["sale", "rent"]).nullable().default(null),
-  price: z.number().nullable().default(null),
-  currency: z.string().nullable().default("USD"),
-  suburb: z.string().nullable().default(null),
-  city: z.string().nullable().default(null),
-  bedrooms: z.number().int().nullable().default(null),
-  bathrooms: z.number().int().nullable().default(null),
-  parking: z.number().int().nullable().default(null),
-  landSize: z.number().nullable().default(null),
-  buildingSize: z.number().nullable().default(null),
-  features: z.array(z.string()).default([]),
-  photos: z.array(z.number().int()).default([]),
-  agentName: z.string().nullable().default(null),
-  sellerName: z.string().nullable().default(null),
-  sellerPhone: z.string().nullable().default(null),
-  sellerEmail: z.string().nullable().default(null),
-});
-
-const requirementExtractionSchema = z.object({
-  buyerName: z.string().nullable().default(null),
-  phone: z.string().nullable().default(null),
-  email: z.string().nullable().default(null),
-  propertyType: z.string().nullable().default(null),
-  listingType: z.enum(["sale", "rent"]).nullable().default(null),
-  budgetMin: z.number().nullable().default(null),
-  budgetMax: z.number().nullable().default(null),
-  currency: z.string().nullable().default("USD"),
-  areas: z.array(z.string()).default([]),
-  bedroomsMin: z.number().int().nullable().default(null),
-  bedroomsMax: z.number().int().nullable().default(null),
-  requiredFeatures: z.array(z.string()).default([]),
-  preferredFeatures: z.array(z.string()).default([]),
-  otherPreferences: z.array(z.string()).default([]),
-  financing: z.string().nullable().default(null),
-  urgency: z.string().nullable().default(null),
-});
-
-const extractionItemSchema = z.object({
-  intent: z.enum(["property", "buyer_requirement", "unknown"]),
-  confidence: z.number().min(0).max(100),
-  property: propertyExtractionSchema.optional(),
-  buyerRequirement: requirementExtractionSchema.optional(),
-  clarificationQuestion: z.string().nullable().optional(),
-});
-
-const extractionSchema = z.object({
-  items: z.array(extractionItemSchema).min(1).max(40),
-});
-
 class AgentNetworkExtractionError extends Error {
   constructor(
     readonly diagnosticCode: string,
     message: string,
     options?: ErrorOptions,
     readonly attempts?: number,
+    readonly schemaIssues?: string[],
   ) {
     super(message, options);
     this.name = "AgentNetworkExtractionError";
@@ -321,13 +269,17 @@ ${userText}`,
     );
   }
 
-  const parsed = extractionSchema.safeParse(modelJson);
+  const parsed = safeParseAgentNetworkExtraction(modelJson);
   if (!parsed.success) {
     throw new AgentNetworkExtractionError(
       "invalid_model_schema",
       "The AI extraction service returned a response that could not be reviewed.",
       undefined,
       attempts,
+      parsed.error.issues.slice(0, 12).map((issue) => {
+        const path = issue.path.map(String).join(".") || "$";
+        return `${issue.code}:${path}`;
+      }),
     );
   }
   if (parsed.data.items.some((item) => item.intent === "property" && !item.property)) {
