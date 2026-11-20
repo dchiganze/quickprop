@@ -87,6 +87,37 @@ function phoneNumberIdForMessage(payload: unknown, messageId: string): string {
   return "";
 }
 
+function safeErrorDetails(error: unknown): {
+  errorName: string;
+  causeName?: string;
+  causeCode?: string | number;
+  causeStatus?: number;
+} {
+  let root = error;
+  for (let depth = 0; depth < 4 && root instanceof Error && root.cause; depth += 1) {
+    root = root.cause;
+  }
+  const details = typeof root === "object" && root !== null
+    ? root as { name?: unknown; code?: unknown; status?: unknown; statusCode?: unknown }
+    : {};
+  const status = typeof details.status === "number"
+    ? details.status
+    : typeof details.statusCode === "number"
+      ? details.statusCode
+      : undefined;
+  const code = typeof details.code === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(details.code)
+    ? details.code
+    : typeof details.code === "number"
+      ? details.code
+      : undefined;
+  return {
+    errorName: error instanceof Error ? error.name : "UnknownError",
+    ...(root !== error && typeof details.name === "string" ? { causeName: details.name } : {}),
+    ...(code !== undefined ? { causeCode: code } : {}),
+    ...(status !== undefined ? { causeStatus: status } : {}),
+  };
+}
+
 async function processWebhookPayload(payload: unknown, req: Request): Promise<void> {
   const messages: WhatsAppIncomingMessage[] = extractWhatsAppMessages(payload);
   req.log.info({ messageCount: messages.length }, "WhatsApp webhook received");
@@ -123,7 +154,7 @@ async function processWebhookPayload(payload: unknown, req: Request): Promise<vo
       req.log.error({
         messageId: message.id,
         stage,
-        errorName: error instanceof Error ? error.name : "UnknownError",
+        ...safeErrorDetails(error),
         ...(deliveryStatus ? { deliveryStatus: Number(deliveryStatus) } : {}),
       }, "WhatsApp Agent Network message processing failed");
       if (stage !== "send_reply" && phoneNumberId && message.from) {

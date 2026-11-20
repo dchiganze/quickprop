@@ -248,12 +248,12 @@ async function createWhatsAppSubmission(
       updatedAt: new Date(),
     }).where(eq(agentNetworkSubmissionsTable.id, submission.id)).returning();
     return { submissionId: row.id, reply: previewText(extraction) };
-  } catch {
+  } catch (error) {
     await db.update(agentNetworkSubmissionsTable).set({
       status: "failed",
       updatedAt: new Date(),
     }).where(eq(agentNetworkSubmissionsTable.id, submission.id));
-    throw new Error("I could not read that message. Please try a clearer text or resend the file.");
+    throw new Error("I could not read that message. Please try a clearer text or resend the file.", { cause: error });
   }
 }
 
