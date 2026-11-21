@@ -27,7 +27,7 @@ export default function DashboardScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
-  const { user, loading: authLoading, logout } = useAuth();
+  const { user, loading: authLoading, logout, handleProfilePhotoLoadError } = useAuth();
   const { properties, leads, syncNow } = useData();
   const agencyQuery = useGetAgencyProperties({
     query: {
@@ -73,8 +73,12 @@ export default function DashboardScreen() {
   );
   const matchInbox = useMatchNotifications();
   const [refreshing, setRefreshing] = useState(false);
+  const [failedAvatarUris, setFailedAvatarUris] = useState<string[]>([]);
   const refreshRotation = useRef(new Animated.Value(0)).current;
   const agentFirstName = user?.name.trim().split(/\s+/)[0] || 'Agent';
+  const avatarUris = [user?.photo, user?.marketplaceAvatarUrl]
+    .filter((uri): uri is string => Boolean(uri));
+  const displayedAvatar = avatarUris.find(uri => !failedAvatarUris.includes(uri));
 
   useEffect(() => {
     if (!refreshing) {
@@ -177,8 +181,19 @@ export default function DashboardScreen() {
           accessibilityLabel="Open profile"
           testID="dashboard-profile-button"
         >
-          {user?.photo
-            ? <Image source={{ uri: user.photo }} style={[styles.headerAvatar, { borderColor: colors.border }]} />
+          {displayedAvatar
+            ? (
+              <Image
+                source={{ uri: displayedAvatar }}
+                style={[styles.headerAvatar, { borderColor: colors.border }]}
+                onError={() => {
+                  setFailedAvatarUris(current => (
+                    current.includes(displayedAvatar) ? current : [...current, displayedAvatar]
+                  ));
+                  void handleProfilePhotoLoadError(displayedAvatar).catch(() => {});
+                }}
+              />
+            )
             : <Ionicons name="person-circle-outline" size={28} color={colors.primary} />}
         </TouchableOpacity>
         <View style={styles.brandIdentity}>

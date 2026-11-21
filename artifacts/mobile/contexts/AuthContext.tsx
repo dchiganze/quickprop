@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
+import * as FileSystem from 'expo-file-system/legacy';
 import { User } from '@/types';
 import { clearDataContextMemory } from './dataReset';
 import {
@@ -29,6 +30,7 @@ interface AuthContextType {
   deleteAccount: (password: string, confirmation: string) => Promise<void>;
   updateUser: (updates: Partial<User>) => Promise<void>;
   updateMarketplaceAvatar: (avatarUrl: string) => Promise<void>;
+  handleProfilePhotoLoadError: (photoUri: string) => Promise<void>;
 }
 
 const MOCK_USER: User = {
@@ -159,6 +161,7 @@ function toMobileUser(apiUser: ApiUser): User {
   const role: User['role'] = apiUser.role === 'admin' || apiUser.role === 'principal'
     ? 'administrator'
     : 'agent';
+  const marketplaceAvatarUrl = apiUser.avatarUrl ?? undefined;
   return {
     id: String(apiUser.id),
     name: apiUser.name,
@@ -168,7 +171,8 @@ function toMobileUser(apiUser: ApiUser): User {
     branch: apiUser.branchId ? `Branch ${apiUser.branchId}` : '',
     licenceNumber: '',
     role,
-    photo: apiUser.avatarUrl ?? undefined,
+    photo: marketplaceAvatarUrl,
+    marketplaceAvatarUrl,
     canShareMarketplaceProfile: ['agent', 'senior_agent', 'principal'].includes(apiUser.role),
   };
 }
@@ -178,8 +182,33 @@ function profilePhotoKey(userId: string): string {
 }
 
 async function withLocalProfilePhoto(user: User): Promise<User> {
-  const photo = await AsyncStorage.getItem(profilePhotoKey(user.id));
-  return photo ? { ...user, photo } : user;
+  const key = profilePhotoKey(user.id);
+  const savedPhoto = await AsyncStorage.getItem(key);
+  const cachedPhoto = savedPhoto ?? (
+    user.photo?.startsWith('file://') ? user.photo : null
+  );
+  const serverPhoto = user.marketplaceAvatarUrl
+    ?? (user.photo?.startsWith('https://') ? user.photo : undefined);
+
+  if (!cachedPhoto) {
+    return { ...user, photo: serverPhoto };
+  }
+
+  let isAvailable = true;
+  if (cachedPhoto.startsWith('file://')) {
+    const info = await FileSystem.getInfoAsync(cachedPhoto).catch(() => null);
+    isAvailable = Boolean(info?.exists && !info.isDirectory);
+  } else if (Platform.OS === 'web' && /^(blob|data):/i.test(cachedPhoto)) {
+    // Browser picker URLs are temporary and do not survive a reload.
+    isAvailable = false;
+  }
+
+  if (!isAvailable) {
+    await AsyncStorage.removeItem(key).catch(() => {});
+    return { ...user, photo: serverPhoto };
+  }
+
+  return { ...user, photo: cachedPhoto, marketplaceAvatarUrl: serverPhoto };
 }
 
 async function clearLocalAccountData(userIdHint?: string): Promise<void> {
@@ -239,6 +268,7 @@ const AuthContext = createContext<AuthContextType>({
   deleteAccount: async () => {},
   updateUser: async () => {},
   updateMarketplaceAvatar: async () => {},
+  handleProfilePhotoLoadError: async () => {},
 });
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -255,7 +285,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const token = storedToken;
       if (!serializedUser) return;
       const cachedUser = JSON.parse(serializedUser) as User;
-      setUser(cachedUser);
+      const restoredCachedUser = await withLocalProfilePhoto(cachedUser);
+      setUser(restoredCachedUser);
 
       if (!apiBaseUrl) {
         // Local-demo fallback: no remote identity exists to validate.
@@ -533,10 +564,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (result?.avatarUrl !== avatarUrl) {
       throw new Error('QuickProp could not confirm the marketplace photo update.');
     }
+
+    const updatedUser = { ...user, marketplaceAvatarUrl: avatarUrl };
+    await AsyncStorage.setItem(AUTH_KEY, JSON.stringify(updatedUser));
+    setUser(updatedUser);
+  };
+
+  const handleProfilePhotoLoadError = async (photoUri: string): Promise<void> => {
+    if (!user || /^https?:\/\//i.test(photoUri)) return;
+
+    const key = profilePhotoKey(user.id);
+    const savedPhoto = await AsyncStorage.getItem(key);
+    if (savedPhoto === photoUri || user.photo === photoUri) {
+      if (savedPhoto === photoUri) {
+        await AsyncStorage.removeItem(key).catch(() => {});
+      }
+      const updatedUser = {
+        ...user,
+        photo: user.marketplaceAvatarUrl,
+      };
+      await AsyncStorage.setItem(AUTH_KEY, JSON.stringify(updatedUser));
+      setUser(updatedUser);
+    }
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, startPhoneLogin, verifyPhoneLogin, signInWithPasskey, registerPasskey, logout, deleteAccount, updateUser, updateMarketplaceAvatar }}>
+    <AuthContext.Provider value={{ user, loading, login, startPhoneLogin, verifyPhoneLogin, signInWithPasskey, registerPasskey, logout, deleteAccount, updateUser, updateMarketplaceAvatar, handleProfilePhotoLoadError }}>
       {children}
     </AuthContext.Provider>
   );

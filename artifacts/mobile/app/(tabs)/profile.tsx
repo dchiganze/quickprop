@@ -174,7 +174,18 @@ const ab = StyleSheet.create({
 export default function ProfileScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { user, logout, deleteAccount, updateUser, updateMarketplaceAvatar } = useAuth();
+  const {
+    user,
+    logout,
+    deleteAccount,
+    updateUser,
+    updateMarketplaceAvatar,
+    handleProfilePhotoLoadError,
+  } = useAuth();
+  const [failedAvatarUris, setFailedAvatarUris] = useState<string[]>([]);
+  const avatarUris = [user?.photo, user?.marketplaceAvatarUrl]
+    .filter((uri): uri is string => Boolean(uri));
+  const displayedAvatar = avatarUris.find(uri => !failedAvatarUris.includes(uri));
   const { properties, leads } = useData();
 
   // Sheet visibility
@@ -415,11 +426,23 @@ export default function ProfileScreen() {
               onPress={handleProfilePhoto}
               disabled={savingPhoto}
               accessibilityRole="button"
-              accessibilityLabel={user?.photo ? 'Change profile photo' : 'Add profile photo'}
+              accessibilityLabel={displayedAvatar ? 'Change profile photo' : 'Add profile photo'}
               testID="profile-photo-picker"
             >
-              {user?.photo
-                ? <Image source={{ uri: user.photo }} style={styles.avatarImage} resizeMode="cover" />
+              {displayedAvatar
+                ? (
+                  <Image
+                    source={{ uri: displayedAvatar }}
+                    style={styles.avatarImage}
+                    resizeMode="cover"
+                    onError={() => {
+                      setFailedAvatarUris(current => (
+                        current.includes(displayedAvatar) ? current : [...current, displayedAvatar]
+                      ));
+                      void handleProfilePhotoLoadError(displayedAvatar).catch(() => {});
+                    }}
+                  />
+                )
                 : <Ionicons name="person" size={40} color="#FFF" />}
             </TouchableOpacity>
             <View style={[styles.verifiedBadge, { backgroundColor: colors.accent }]}>
