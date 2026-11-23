@@ -34,7 +34,7 @@ import { sharePropertyGeneric } from '@/utils/whatsapp';
 import type { Property } from '@/types';
 
 type Step = 'choose' | 'prompt' | 'preview';
-type FlyerMode = 'standard' | 'ai';
+type FlyerMode = 'standard' | 'ai' | 'template';
 
 function ChoiceCard({
   title,
@@ -149,6 +149,7 @@ export default function FlyerShareScreen() {
   };
 
   const chooseMode = (nextMode: FlyerMode) => {
+    if (nextMode === 'template' && !flyer.templateBackgroundUri) return;
     setMode(nextMode);
     setGenerated(null);
     setGenerationError('');
@@ -265,7 +266,7 @@ export default function FlyerShareScreen() {
         <View style={styles.content}>
           <Text style={[styles.introTitle, { color: colors.foreground }]}>How should this flyer look?</Text>
           <Text style={[styles.introCopy, { color: colors.mutedForeground }]}>
-            Choose your agency-branded standard flyer or ask AI to create a style and copy preview.
+            Use the standard design, ask AI for a variation, or apply your saved agent template.
           </Text>
           <ChoiceCard
             title="Standard Flyer"
@@ -283,6 +284,16 @@ export default function FlyerShareScreen() {
             disabled={!aiAvailable}
             onPress={() => chooseMode('ai')}
             testID="choose-ai-flyer"
+          />
+          <ChoiceCard
+            title="Template Flyer"
+            detail={flyer.templateBackgroundUri
+              ? 'Apply your saved template image to this listing.'
+              : 'Upload a template in Profile to enable this option.'}
+            icon="image-outline"
+            disabled={!flyer.templateBackgroundUri}
+            onPress={() => chooseMode('template')}
+            testID="choose-template-flyer"
           />
           <View style={[styles.infoNote, { backgroundColor: colors.secondary, borderColor: colors.border }]}>
             <Ionicons name="shield-checkmark-outline" size={17} color={colors.primary} />
@@ -361,9 +372,13 @@ export default function FlyerShareScreen() {
           bottomOffset={24}
         >
           <View style={[styles.previewBadge, { backgroundColor: colors.secondary }]}>
-            <Ionicons name={mode === 'ai' ? 'sparkles' : 'business-outline'} size={15} color={colors.primary} />
+            <Ionicons
+              name={mode === 'ai' ? 'sparkles' : mode === 'template' ? 'image-outline' : 'business-outline'}
+              size={15}
+              color={colors.primary}
+            />
             <Text style={[styles.previewBadgeText, { color: colors.secondaryForeground }]}>
-              {mode === 'ai' ? 'AI flyer' : 'Standard flyer'}
+              {mode === 'ai' ? 'AI flyer' : mode === 'template' ? 'Template flyer' : 'Standard flyer'}
             </Text>
           </View>
           <View style={[styles.flyerFrame, { width: previewWidth, height: previewHeight, borderColor: colors.border }]}>
@@ -385,6 +400,7 @@ export default function FlyerShareScreen() {
                 settings={previewSettings}
                 summaryOverride={mode === 'ai' ? generated?.copy ?? null : null}
                 shareUrl={propertyShareLinks(property).webUrl}
+                templateBackgroundUri={mode === 'template' ? flyer.templateBackgroundUri : undefined}
               />
             </View>
           </View>

@@ -12,6 +12,7 @@
 - [GitHub Release Workflow Publishing](github-release-workflow.md) — workflow-file pushes may be blocked by GitHub scope; use REST dispatch when gh workflow run parsing fails.
 - [QuickProp Sharing](quickprop-sharing.md) — browser file-sharing limits require a download-plus-caption fallback for WhatsApp.
 - [QuickProp Brochure Filtering](quickprop-brochure-filtering.md) — transaction type and property classification are separate mobile brochure dimensions.
+- [QuickProp Agent Flyer Templates](quickprop-agent-flyer-templates.md) — agent-uploaded flyer templates are shared in Office and mobile; brochure layouts remain unchanged unless requested.
 - [QuickProp Video Export](quickprop-video-export.md) — start capture at player mount; mux the verified soundtrack directly because Chromium's headless media clock may not advance.
 - [QuickProp Video Preview](quickprop-video-preview.md) — workspace previews may reject valid H.264; include and verify a WebM fallback.
 - [QuickProp Login Illustration](quickprop-login-illustration.md) — remove the sky-blue face streak without altering the man's beard or surrounding artwork.

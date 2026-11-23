@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { getGetAdminAgencySettingsQueryKey, useGetAdminAgencySettings } from '@workspace/api-client-react';
+import {
+  getGetAdminAgencySettingsQueryKey,
+  getGetCurrentUserFlyerTemplateQueryKey,
+  useGetAdminAgencySettings,
+  useGetCurrentUserFlyerTemplate,
+  useGetStoredMediaUrl,
+} from '@workspace/api-client-react';
 import type { Property, User } from '@/types';
 import { buildDefaultFlyerSettings, mergeFlyerSettings, type FlyerSettings } from '@/utils/propertyFlyer';
+import { getStoredMediaObjectPath } from '@/utils/listingPhoto';
 
 export function useFlyerSettings(property: Property | undefined, user: User | null) {
   const agency = useGetAdminAgencySettings({ query: {
@@ -11,6 +18,27 @@ export function useFlyerSettings(property: Property | undefined, user: User | nu
     staleTime: 5 * 60 * 1000,
     retry: 1,
   } });
+  const flyerTemplate = useGetCurrentUserFlyerTemplate({
+    query: {
+      queryKey: [...getGetCurrentUserFlyerTemplateQueryKey(), user?.id],
+      enabled: !!user && ['agent', 'senior_agent', 'principal'].includes(user.role),
+      staleTime: 5 * 60 * 1000,
+      retry: 1,
+    },
+  });
+  const templatePath = flyerTemplate.data?.templatePath ?? null;
+  const templateObjectPath = templatePath ? getStoredMediaObjectPath(templatePath) : undefined;
+  const templateMedia = useGetStoredMediaUrl(
+    { objectPath: templateObjectPath ?? '' },
+    {
+      query: {
+        queryKey: ['agent-flyer-template-media', user?.id, templateObjectPath],
+        enabled: Boolean(templateObjectPath && user?.id),
+        staleTime: 10 * 60 * 1000,
+        retry: 1,
+      },
+    },
+  );
   const key = property && user ? `quickprop.flyer.v1:${user.id}:${property.id}` : null;
   const defaults = useMemo<FlyerSettings | null>(
     () => (property ? buildDefaultFlyerSettings(property, user, agency.data) : null),
@@ -68,8 +96,25 @@ export function useFlyerSettings(property: Property | undefined, user: User | nu
     AsyncStorage.removeItem(k).catch(() => setStorageError('Reset could not be saved on this device.'));
   }, []);
 
-  const loading = !!key && (hydratedKey !== key || (agency.isLoading && !agency.data));
+  const loading = !!key && (
+    hydratedKey !== key
+    || (agency.isLoading && !agency.data)
+    || flyerTemplate.isLoading
+    || Boolean(templateObjectPath && templateMedia.isLoading)
+  );
   const error = storageError
-    ?? (agency.isError ? 'Agency branding could not be loaded; using your profile details.' : undefined);
-  return { settings, setSettings, loading, error, defaults: defaults ?? empty, reset };
+    ?? (agency.isError ? 'Agency branding could not be loaded; using your profile details.' : undefined)
+    ?? (flyerTemplate.isError || (templateObjectPath && templateMedia.isError)
+      ? 'Your saved flyer template could not be loaded.'
+      : undefined);
+  return {
+    settings,
+    setSettings,
+    loading,
+    error,
+    defaults: defaults ?? empty,
+    reset,
+    templateBackgroundUri: templateMedia.data?.url,
+    templatePath,
+  };
 }

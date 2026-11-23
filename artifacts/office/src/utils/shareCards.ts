@@ -340,6 +340,98 @@ export async function createPropertyShareCard(property: Property, accentColor = 
   return canvasToBlob(canvas);
 }
 
+export async function createPropertyTemplateFlyer(
+  property: Property,
+  templateUrl: string,
+  accentColor = DEFAULT_ACCENT,
+  agentName?: string,
+  agentPhone?: string,
+): Promise<Blob> {
+  const canvas = makeCanvas();
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Could not prepare the flyer image.');
+
+  const template = await loadImage(templateUrl);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+  drawCoverImage(ctx, template, 0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+  ctx.fillStyle = 'rgba(11,25,41,0.10)';
+  ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+  const photoSources = [...new Set([
+    property.coverImage,
+    ...(property.photos ?? []),
+  ].filter((photo): photo is string => Boolean(photo)))];
+  const photoX = 48;
+  const photoY = 48;
+  const photoWidth = CANVAS_WIDTH - photoX * 2;
+  const photoHeight = 580;
+  await drawPhotoTile(ctx, photoSources[0], photoX, photoY, photoWidth, photoHeight, accentColor);
+
+  const panelY = 674;
+  ctx.fillStyle = 'rgba(255,255,255,0.97)';
+  ctx.fillRect(32, panelY, CANVAS_WIDTH - 64, CANVAS_HEIGHT - panelY - 32);
+  const x = 68;
+  const contentWidth = CANVAS_WIDTH - x * 2;
+  let y = panelY + 52;
+  ctx.textAlign = 'left';
+  ctx.fillStyle = accentColor;
+  ctx.font = '800 26px Arial';
+  ctx.fillText(listingTypeLabel(property.listingType).toUpperCase(), x, y);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = MUTED;
+  ctx.font = '700 22px Arial';
+  ctx.fillText(property.reference, CANVAS_WIDTH - x, y);
+  ctx.textAlign = 'left';
+
+  y += 64;
+  ctx.fillStyle = NAVY;
+  ctx.font = '800 48px Arial';
+  y += drawText(ctx, property.title || `${listingTypeLabel(property.listingType)} property`, x, y, contentWidth, 56, 2);
+  ctx.fillStyle = accentColor;
+  ctx.font = '800 42px Arial';
+  y += 12;
+  y += drawText(ctx, formatPrice(property), x, y, contentWidth, 48, 1);
+  ctx.fillStyle = MUTED;
+  ctx.font = '600 27px Arial';
+  y += 10;
+  y += drawText(ctx, property.address && property.addressVisible
+    ? `${property.address}, ${property.suburb}`
+    : [property.suburb, property.city].filter(Boolean).join(', '), x, y, contentWidth, 34, 1);
+
+  const stats = [
+    property.bedrooms ? `${property.bedrooms} beds` : '',
+    property.bathrooms ? `${property.bathrooms} baths` : '',
+    property.parking ? `${property.parking} parking` : '',
+    property.landSize ? `${property.landSize.toLocaleString()} m²` : '',
+  ].filter(Boolean).join('  ·  ');
+  if (stats) {
+    y += 18;
+    ctx.fillStyle = NAVY;
+    ctx.font = '700 23px Arial';
+    y += drawText(ctx, stats, x, y, contentWidth, 30, 1);
+  }
+
+  if (property.description?.trim()) {
+    y += 14;
+    ctx.fillStyle = MUTED;
+    ctx.font = '400 20px Arial';
+    drawText(ctx, property.description.replace(/\s+/g, ' ').trim(), x, y, contentWidth, 26, 2);
+  }
+
+  ctx.fillStyle = accentColor;
+  ctx.font = '700 20px Arial';
+  const contact = [agentName, agentPhone].filter(Boolean).join('  ·  ');
+  if (contact) ctx.fillText(contact, x, CANVAS_HEIGHT - 66);
+  ctx.textAlign = 'right';
+  ctx.fillStyle = MUTED;
+  ctx.font = '700 18px Arial';
+  ctx.fillText('quickprop.co.zw', CANVAS_WIDTH - x, CANVAS_HEIGHT - 66);
+  ctx.textAlign = 'left';
+
+  return canvasToBlob(canvas);
+}
+
 export async function createCatalogueShareCard(
   properties: Property[],
   mode: 'company' | 'agent',

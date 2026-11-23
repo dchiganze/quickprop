@@ -107,6 +107,37 @@ test("an agent's photo becomes public only after they opt in", async () => {
     assert.equal(publishResponse.status, 200);
     assert.equal((await publishResponse.json() as { avatarUrl: string }).avatarUrl, avatarUrl);
 
+    const wrongTemplateOwner = upload.objectPath.replace(`/uploads/${agent.id}/`, `/uploads/${agent.id + 1}/`);
+    assert.equal(
+      (await request("/auth/flyer-template", "PATCH", { templatePath: wrongTemplateOwner }, login.accessToken)).status,
+      400,
+      "an agent cannot save another user's uploaded image as their flyer template",
+    );
+    const saveTemplateResponse = await request(
+      "/auth/flyer-template",
+      "PATCH",
+      { templatePath: upload.objectPath },
+      login.accessToken,
+    );
+    assert.equal(saveTemplateResponse.status, 200);
+    assert.deepEqual(await saveTemplateResponse.json(), { templatePath: upload.objectPath });
+    assert.deepEqual(
+      await (await request("/auth/flyer-template", "GET", undefined, login.accessToken)).json(),
+      { templatePath: upload.objectPath },
+    );
+    assert.equal(
+      (await request(`/storage${upload.objectPath}`, "GET", undefined, login.accessToken)).status,
+      302,
+      "the owner can load the private template image in the flyer renderer",
+    );
+    const removeTemplateResponse = await request(
+      "/auth/flyer-template",
+      "PATCH",
+      { templatePath: null },
+      login.accessToken,
+    );
+    assert.deepEqual(await removeTemplateResponse.json(), { templatePath: null });
+
     const publicProfileResponse = await request(`/public/agents/${agent.id}`);
     assert.equal(publicProfileResponse.status, 200);
     const publicProfile = await publicProfileResponse.json() as { agent?: { avatarUrl?: string | null } };

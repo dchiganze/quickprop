@@ -5,7 +5,7 @@ import type { Property } from '@/types';
 import { ListingImage } from '@/components/ListingImage';
 import type { FlyerSettings } from '@/utils/propertyFlyer';
 import {
-  EditorialTemplate, FLYER_H, FLYER_W, type TemplateProps,
+  AgentTemplate, EditorialTemplate, FLYER_H, FLYER_W, type TemplateProps,
 } from '@/components/flyer/FlyerTemplates';
 
 export interface PropertyFlyerHandle {
@@ -16,6 +16,7 @@ interface Props {
   settings: FlyerSettings;
   shareUrl: string;
   summaryOverride?: string | null;
+  templateBackgroundUri?: string;
 }
 
 const READY_TIMEOUT_MS = 10_000;
@@ -23,7 +24,7 @@ const MAX_EXTRA_PHOTOS = 3;
 const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 
 export const PropertyFlyer = forwardRef<PropertyFlyerHandle, Props>(function PropertyFlyer(
-  { property, settings, shareUrl, summaryOverride }, ref,
+  { property, settings, shareUrl, summaryOverride, templateBackgroundUri }, ref,
 ) {
   const viewShot = useRef<ViewShotRef>(null);
   const main = property.photos?.[0] || undefined;
@@ -32,7 +33,7 @@ export const PropertyFlyer = forwardRef<PropertyFlyerHandle, Props>(function Pro
     () => (property.photos ?? []).slice(1).filter((u, i, a) => !!u && u !== main && a.indexOf(u) === i).slice(0, slots + 3),
     [property.photos, main, slots],
   );
-  const logo = settings.logoUrl || undefined;
+  const logo = templateBackgroundUri ? undefined : settings.logoUrl || undefined;
   // Status per uri: settled once it loaded or failed; same uri never re-waits.
   const [status, setStatus] = useState<Record<string, 'ok' | 'fail'>>({});
   const [retryGeneration, setRetryGeneration] = useState<Record<string, number>>({});
@@ -52,12 +53,12 @@ export const PropertyFlyer = forwardRef<PropertyFlyerHandle, Props>(function Pro
 
   // A failed uri may be retried when the property/photo set changes.
   useEffect(() => {
-    const keep = new Set([main, logo, ...candidates].filter(Boolean) as string[]);
+    const keep = new Set([main, logo, templateBackgroundUri, ...candidates].filter(Boolean) as string[]);
     const next: Record<string, 'ok' | 'fail'> = {};
     Object.entries(statusRef.current).forEach(([k, v]) => { if (keep.has(k) && v === 'ok') next[k] = v; });
     statusRef.current = next;
     setStatus(next);
-  }, [main, logo, candidates]);
+  }, [main, logo, templateBackgroundUri, candidates]);
 
   const pic = useCallback((
     uri: string,
@@ -74,14 +75,19 @@ export const PropertyFlyer = forwardRef<PropertyFlyerHandle, Props>(function Pro
     />
   ), [mark, retryGeneration]);
 
-  const required = useMemo(() => [main, logo, ...extras].filter(Boolean) as string[], [main, logo, extras]);
+  const required = useMemo(
+    () => (templateBackgroundUri ? [main, templateBackgroundUri] : [main, logo, ...extras])
+      .filter(Boolean) as string[],
+    [main, logo, templateBackgroundUri, extras],
+  );
   const requiredRef = useRef(required);
   requiredRef.current = required;
 
   useImperativeHandle(ref, () => ({
     capture: async () => {
       if (!main) throw new Error('This listing has no main photo, so a flyer cannot be created.');
-      const retry = [main, logo].filter((uri): uri is string => !!uri && statusRef.current[uri] === 'fail');
+      const retry = [main, logo, templateBackgroundUri]
+        .filter((uri): uri is string => !!uri && statusRef.current[uri] === 'fail');
       if (retry.length) {
         const next = { ...statusRef.current };
         retry.forEach(uri => { delete next[uri]; });
@@ -97,7 +103,11 @@ export const PropertyFlyer = forwardRef<PropertyFlyerHandle, Props>(function Pro
       }
       const deadline = Date.now() + READY_TIMEOUT_MS;
       while (requiredRef.current.some(u => !statusRef.current[u])) {
-        if (statusRef.current[main] === 'fail' || (logo && statusRef.current[logo] === 'fail')) break;
+        if (
+          statusRef.current[main] === 'fail'
+          || (logo && statusRef.current[logo] === 'fail')
+          || (templateBackgroundUri && statusRef.current[templateBackgroundUri] === 'fail')
+        ) break;
         if (Date.now() > deadline) break;
         await sleep(100);
       }
@@ -105,17 +115,21 @@ export const PropertyFlyer = forwardRef<PropertyFlyerHandle, Props>(function Pro
       if (logo && statusRef.current[logo] !== 'ok') {
         throw new Error('The agency logo could not be loaded. Check your connection and try again, or choose a logo in the flyer editor.');
       }
+      if (templateBackgroundUri && statusRef.current[templateBackgroundUri] !== 'ok') {
+        throw new Error('Your saved flyer template could not be loaded. Check your connection and try again.');
+      }
       await sleep(150);
       const cap = viewShot.current?.capture;
       if (!cap) throw new Error('Unable to prepare the flyer image.');
       return cap.call(viewShot.current);
     },
-  }), [main, logo]);
+  }), [main, logo, templateBackgroundUri]);
 
   const tp: TemplateProps = {
     property, settings, shareUrl, summaryOverride, main, extras, pic,
     mainFailed: !main || status[main] === 'fail',
     logoOk: !!logo && status[logo] !== 'fail',
+    templateFailed: !!templateBackgroundUri && status[templateBackgroundUri] === 'fail',
   };
   return (
     <ViewShot
@@ -123,7 +137,9 @@ export const PropertyFlyer = forwardRef<PropertyFlyerHandle, Props>(function Pro
       style={{ width: FLYER_W, height: FLYER_H }}
       options={{ format: 'jpg', quality: 0.92, width: 1080, height: 1350 }}
     >
-      <EditorialTemplate {...tp} />
+      {templateBackgroundUri
+        ? <AgentTemplate {...tp} backgroundUri={templateBackgroundUri} />
+        : <EditorialTemplate {...tp} />}
     </ViewShot>
   );
 });

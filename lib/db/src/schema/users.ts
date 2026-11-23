@@ -29,6 +29,7 @@ export const usersTable = pgTable("users", {
   status: text("status").notNull().default("active"),
   passwordSetupRequired: boolean("password_setup_required").notNull().default(false),
   avatarUrl: text("avatar_url"),
+  flyerTemplatePath: text("flyer_template_path"),
   password: text("password").notNull().default("demo1234"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });

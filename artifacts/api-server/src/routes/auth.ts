@@ -44,9 +44,11 @@ import {
   UpdateCurrentUserProfileBody,
   UpdateCurrentUserProfileResponse,
   UpdateCurrentUserBrochureAgentLinkBody,
+  UpdateCurrentUserFlyerTemplateBody,
+  UpdateCurrentUserFlyerTemplateResponse,
 } from "@workspace/api-zod";
 import { logAudit, jsonify } from "../lib/helpers";
-import { isOwnUploadedProfileAvatarUrl } from "../lib/profile-avatar";
+import { isOwnUploadedFlyerTemplatePath, isOwnUploadedProfileAvatarUrl } from "../lib/profile-avatar";
 import {
   ADMIN_PASSWORD_RESET_COOLDOWN_MS,
   ADMIN_PASSWORD_RESET_TTL_MS,
@@ -980,6 +982,50 @@ router.patch("/auth/profile/avatar", requireAuth, async (req, res): Promise<void
 
   await logAudit("edited", "user", user.id, "Shared profile photo on the marketplace", user.id, user.name);
   res.json(GetCurrentUserResponse.parse(jsonify(toUser(updatedUser))));
+});
+
+router.get("/auth/flyer-template", requireAuth, async (_req, res): Promise<void> => {
+  const user = res.locals.user as typeof usersTable.$inferSelect;
+  if (!["agent", "senior_agent", "principal"].includes(user.role)) {
+    res.status(403).json({ error: "Only agents can use flyer templates." });
+    return;
+  }
+  res.json(UpdateCurrentUserFlyerTemplateResponse.parse({
+    templatePath: user.flyerTemplatePath ?? null,
+  }));
+});
+
+router.patch("/auth/flyer-template", requireAuth, async (req, res): Promise<void> => {
+  const parsed = UpdateCurrentUserFlyerTemplateBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.message });
+    return;
+  }
+
+  const user = res.locals.user as typeof usersTable.$inferSelect;
+  if (!["agent", "senior_agent", "principal"].includes(user.role)) {
+    res.status(403).json({ error: "Only agents can use flyer templates." });
+    return;
+  }
+  const templatePath = parsed.data.templatePath;
+  if (templatePath !== null && !isOwnUploadedFlyerTemplatePath(templatePath, user.id)) {
+    res.status(400).json({ error: "Choose an image uploaded to your own QuickProp account." });
+    return;
+  }
+
+  const [updatedUser] = await db
+    .update(usersTable)
+    .set({ flyerTemplatePath: templatePath })
+    .where(eq(usersTable.id, user.id))
+    .returning({ flyerTemplatePath: usersTable.flyerTemplatePath });
+  if (!updatedUser) {
+    res.status(401).json({ error: "Not logged in" });
+    return;
+  }
+
+  res.json(UpdateCurrentUserFlyerTemplateResponse.parse({
+    templatePath: updatedUser.flyerTemplatePath ?? null,
+  }));
 });
 
 router.patch("/auth/brochure-agent-link", requireAuth, async (req, res): Promise<void> => {

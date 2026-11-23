@@ -19,6 +19,7 @@ export interface TemplateProps {
   extras: string[];
   mainFailed: boolean;
   logoOk: boolean;
+  templateFailed?: boolean;
   pic: (
     uri: string,
     style: StyleProp<ImageStyle>,
@@ -207,6 +208,75 @@ export function EditorialTemplate(p: TemplateProps) {
       </View>
       <View style={[st.footer, { backgroundColor: c }]}>
         <Text style={{ color: on, fontSize: 8, fontWeight: '700', letterSpacing: 0.3 }}>Powered by quickprop.co.zw</Text>
+      </View>
+    </View>
+  );
+}
+
+export function AgentTemplate(p: TemplateProps & { backgroundUri: string }) {
+  const { property, settings, backgroundUri } = p;
+  const primary = safeColor(settings.primaryColor);
+  const price = flyerPrice(property);
+  const location = flyerLocation(property);
+  const stats = flyerStats(property).slice(0, 4);
+  const summary = p.summaryOverride == null
+    ? flyerSummary(property, 105)
+    : p.summaryOverride.replace(/\s+/g, ' ').trim().slice(0, 140);
+
+  return (
+    <View style={[st.root, { backgroundColor: '#E2E8F0' }]}>
+      {p.templateFailed
+        ? <Failed />
+        : p.pic(backgroundUri, { width: FLYER_W, height: FLYER_H })}
+      <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(11,25,41,0.10)' }]} />
+      <View style={{
+        position: 'absolute', left: 12, right: 12, top: 12, height: 238,
+        borderRadius: 9, overflow: 'hidden', borderWidth: 2, borderColor: '#FFFFFF',
+        backgroundColor: '#CBD5E1',
+      }}>
+        {p.mainFailed || !p.main
+          ? <Failed />
+          : p.pic(p.main, { width: '100%', height: '100%' })}
+      </View>
+      <View style={{
+        position: 'absolute', left: 10, right: 10, bottom: 10,
+        borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10,
+        backgroundColor: 'rgba(255,255,255,0.96)',
+      }}>
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={{ color: primary, fontSize: 7, fontWeight: '900', letterSpacing: 0.8 }}>
+              {(property.listingType === 'rent' ? 'TO RENT' : 'FOR SALE')}
+            </Text>
+            <Text style={{ color: '#0B1929', fontSize: 16, lineHeight: 19, fontWeight: '900', marginTop: 2 }} numberOfLines={2}>
+              {(settings.headline || property.title || 'Property listing').toUpperCase()}
+            </Text>
+          </View>
+          {!!price && (
+            <Text style={{ color: primary, fontSize: 14, lineHeight: 17, fontWeight: '900', textAlign: 'right' }} numberOfLines={2} adjustsFontSizeToFit>
+              {price}
+            </Text>
+          )}
+        </View>
+        {!!location && <Text style={{ color: '#475569', fontSize: 8, marginTop: 3 }} numberOfLines={1}>{location}</Text>}
+        {stats.length > 0 && (
+          <Text style={{ color: '#334155', fontSize: 7, fontWeight: '700', marginTop: 5 }} numberOfLines={1}>
+            {stats.map(stat => `${stat.value} ${stat.label.toLowerCase()}`).join('  ·  ')}
+          </Text>
+        )}
+        {!!summary && <Text style={{ color: '#475569', fontSize: 7, lineHeight: 9, marginTop: 5 }} numberOfLines={2}>{summary}</Text>}
+        <View style={{ height: 1, backgroundColor: '#E2E8F0', marginTop: 6, marginBottom: 5 }} />
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            {!!settings.contactName && <Text style={{ color: '#334155', fontSize: 6.5, fontWeight: '800' }} numberOfLines={1}>{settings.contactName}</Text>}
+            {!!settings.contactPhone && <Text style={{ color: '#0B1929', fontSize: 10, fontWeight: '900' }} numberOfLines={1}>{settings.contactPhone}</Text>}
+          </View>
+          {!!settings.agencyName && (
+            <Text style={{ color: primary, fontSize: 7, fontWeight: '900', textAlign: 'right' }} numberOfLines={2}>
+              {settings.agencyName}
+            </Text>
+          )}
+        </View>
       </View>
     </View>
   );

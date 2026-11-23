@@ -1,4 +1,5 @@
 const PROFILE_AVATAR_PATH = /^\/api\/storage\/objects\/uploads\/(\d+)\/[a-f0-9-]{36}\.(?:jpe?g|png|webp|heic|gif)$/i;
+const AGENT_FLYER_TEMPLATE_PATH = /^\/objects\/uploads\/(\d+)\/[a-f0-9-]{36}\.(?:jpe?g|png|webp)$/i;
 
 export function isOwnUploadedProfileAvatarUrl(value: string, userId: number): boolean {
   if (!Number.isSafeInteger(userId) || userId < 1) return false;
@@ -20,4 +21,10 @@ export function isOwnUploadedProfileAvatarUrl(value: string, userId: number): bo
   } catch {
     return false;
   }
+}
+
+export function isOwnUploadedFlyerTemplatePath(value: string, userId: number): boolean {
+  if (!Number.isSafeInteger(userId) || userId < 1) return false;
+  const match = value.match(AGENT_FLYER_TEMPLATE_PATH);
+  return Boolean(match && Number(match[1]) === userId);
 }

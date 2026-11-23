@@ -114,6 +114,8 @@ export * from './confirmAgentNetworkSubmissionResultRecordType';
 export * from './createAgentNetworkSubmissionInput';
 export * from './createImportSessionInput';
 export * from './currentUserAvatarUpdate';
+export * from './currentUserFlyerTemplate';
+export * from './currentUserFlyerTemplateUpdate';
 export * from './currentUserProfileUpdate';
 export * from './dashboardCharts';
 export * from './dashboardSummary';

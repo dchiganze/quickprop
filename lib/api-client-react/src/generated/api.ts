@@ -96,6 +96,8 @@ import type {
   CreateAgentNetworkSubmissionInput,
   CreateImportSessionInput,
   CurrentUserAvatarUpdate,
+  CurrentUserFlyerTemplate,
+  CurrentUserFlyerTemplateUpdate,
   CurrentUserProfileUpdate,
   DashboardCharts,
   DashboardSummary,
@@ -1962,6 +1964,154 @@ export const useUpdateCurrentUserAvatar = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getUpdateCurrentUserAvatarMutationOptions(options));
+    }
+
+export const getGetCurrentUserFlyerTemplateUrl = () => {
+
+
+
+
+  return `/api/auth/flyer-template`
+}
+
+/**
+ * @summary Get the signed-in agent's uploaded flyer template
+ */
+export const getCurrentUserFlyerTemplate = async ( options?: RequestInit): Promise<CurrentUserFlyerTemplate> => {
+
+  return customFetch<CurrentUserFlyerTemplate>(getGetCurrentUserFlyerTemplateUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetCurrentUserFlyerTemplateQueryKey = () => {
+    return [
+    `/api/auth/flyer-template`
+    ] as const;
+    }
+
+
+export const getGetCurrentUserFlyerTemplateQueryOptions = <TData = Awaited<ReturnType<typeof getCurrentUserFlyerTemplate>>, TError = ErrorType<void>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getCurrentUserFlyerTemplate>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetCurrentUserFlyerTemplateQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getCurrentUserFlyerTemplate>>> = ({ signal }) => getCurrentUserFlyerTemplate({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCurrentUserFlyerTemplate>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetCurrentUserFlyerTemplateQueryResult = NonNullable<Awaited<ReturnType<typeof getCurrentUserFlyerTemplate>>>
+export type GetCurrentUserFlyerTemplateQueryError = ErrorType<void>
+
+
+/**
+ * @summary Get the signed-in agent's uploaded flyer template
+ */
+
+export function useGetCurrentUserFlyerTemplate<TData = Awaited<ReturnType<typeof getCurrentUserFlyerTemplate>>, TError = ErrorType<void>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getCurrentUserFlyerTemplate>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetCurrentUserFlyerTemplateQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getUpdateCurrentUserFlyerTemplateUrl = () => {
+
+
+
+
+  return `/api/auth/flyer-template`
+}
+
+/**
+ * @summary Save or remove the signed-in agent's uploaded flyer template
+ */
+export const updateCurrentUserFlyerTemplate = async (currentUserFlyerTemplateUpdate: CurrentUserFlyerTemplateUpdate, options?: RequestInit): Promise<CurrentUserFlyerTemplate> => {
+
+  return customFetch<CurrentUserFlyerTemplate>(getUpdateCurrentUserFlyerTemplateUrl(),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(currentUserFlyerTemplateUpdate)
+  }
+);}
+
+
+
+
+
+export const getUpdateCurrentUserFlyerTemplateMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateCurrentUserFlyerTemplate>>, TError,{data: BodyType<CurrentUserFlyerTemplateUpdate>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateCurrentUserFlyerTemplate>>, TError,{data: BodyType<CurrentUserFlyerTemplateUpdate>}, TContext> => {
+
+const mutationKey = ['updateCurrentUserFlyerTemplate'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateCurrentUserFlyerTemplate>>, {data: BodyType<CurrentUserFlyerTemplateUpdate>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  updateCurrentUserFlyerTemplate(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateCurrentUserFlyerTemplateMutationResult = NonNullable<Awaited<ReturnType<typeof updateCurrentUserFlyerTemplate>>>
+    export type UpdateCurrentUserFlyerTemplateMutationBody = BodyType<CurrentUserFlyerTemplateUpdate>
+    export type UpdateCurrentUserFlyerTemplateMutationError = ErrorType<void>
+
+    /**
+ * @summary Save or remove the signed-in agent's uploaded flyer template
+ */
+export const useUpdateCurrentUserFlyerTemplate = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateCurrentUserFlyerTemplate>>, TError,{data: BodyType<CurrentUserFlyerTemplateUpdate>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateCurrentUserFlyerTemplate>>,
+        TError,
+        {data: BodyType<CurrentUserFlyerTemplateUpdate>},
+        TContext
+      > => {
+      return useMutation(getUpdateCurrentUserFlyerTemplateMutationOptions(options));
     }
 
 export const getUpdateCurrentUserBrochureAgentLinkUrl = () => {

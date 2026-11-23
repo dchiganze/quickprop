@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -12,6 +13,9 @@ import {
   useUpdateAdminAgencySettings,
   useGetListingHousekeepingPreferences,
   useUpdateListingHousekeepingPreferences,
+  getGetCurrentUserFlyerTemplateQueryKey,
+  useGetCurrentUserFlyerTemplate,
+  useUpdateCurrentUserFlyerTemplate,
 } from '@workspace/api-client-react';
 import { useToast } from '@/hooks/use-toast';
 
@@ -39,6 +43,16 @@ const DEFAULT_AGENCY_SETTINGS = {
 
 export default function Settings() {
   const { data: currentUser } = useGetCurrentUser();
+  const queryClient = useQueryClient();
+  const canManageFlyerTemplate = !!currentUser && ['agent', 'senior_agent', 'principal'].includes(currentUser.role);
+  const flyerTemplateQuery = useGetCurrentUserFlyerTemplate({
+    query: {
+      queryKey: [...getGetCurrentUserFlyerTemplateQueryKey(), currentUser?.id],
+      enabled: canManageFlyerTemplate,
+      staleTime: 5 * 60 * 1000,
+    },
+  });
+  const updateFlyerTemplate = useUpdateCurrentUserFlyerTemplate();
   const agencySettingsQuery = useGetAdminAgencySettings();
   const updateAgencySettings = useUpdateAdminAgencySettings();
   const preferencesQuery = useGetListingHousekeepingPreferences();
@@ -52,6 +66,8 @@ export default function Settings() {
     typeof window === 'undefined' ? null : localStorage.getItem('quickprop-agency-logo')
   ));
   const [logoUploading, setLogoUploading] = useState(false);
+  const templateInputRef = useRef<HTMLInputElement>(null);
+  const [flyerTemplateUploading, setFlyerTemplateUploading] = useState(false);
 
   useEffect(() => {
     if (preferencesQuery.data) {
@@ -85,9 +101,10 @@ export default function Settings() {
   }, [agencySettingsQuery.data]);
 
   useEffect(() => {
-    if (window.location.hash !== '#brochure-settings') return;
+    if (!['#brochure-settings', '#flyer-template-settings'].includes(window.location.hash)) return;
+    const targetId = window.location.hash.slice(1);
     window.requestAnimationFrame(() => {
-      document.getElementById('brochure-settings')?.scrollIntoView({ block: 'start' });
+      document.getElementById(targetId)?.scrollIntoView({ block: 'start' });
     });
   }, []);
 
@@ -172,6 +189,81 @@ export default function Settings() {
       setLogoUploading(false);
       if (logoInputRef.current) logoInputRef.current.value = '';
     }
+  };
+
+  const uploadFlyerTemplate = async (file: File) => {
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      toast({
+        title: 'Unsupported template format',
+        description: 'Choose a PNG, JPG, or WebP image.',
+        variant: 'destructive',
+      });
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      toast({
+        title: 'Template image is too large',
+        description: 'Flyer template images must be 10 MB or smaller.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    setFlyerTemplateUploading(true);
+    try {
+      const request = await fetch('/api/storage/uploads/request-url', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: file.name, size: file.size, contentType: file.type }),
+      });
+      const target = await request.json().catch(() => null) as {
+        uploadURL?: string;
+        objectPath?: string;
+        error?: string;
+      } | null;
+      if (!request.ok || !target?.uploadURL || !target.objectPath) {
+        throw new Error(target?.error || 'Could not prepare the flyer template for upload.');
+      }
+
+      const uploaded = await fetch(target.uploadURL, {
+        method: 'PUT',
+        headers: { 'Content-Type': file.type },
+        body: file,
+      });
+      if (!uploaded.ok) throw new Error('Could not upload the flyer template.');
+      const saved = await updateFlyerTemplate.mutateAsync({ data: { templatePath: target.objectPath } });
+      queryClient.setQueryData([...getGetCurrentUserFlyerTemplateQueryKey(), currentUser?.id], saved);
+      toast({
+        title: 'Flyer template saved',
+        description: 'It is now available in QuickProp Office and the Agent app.',
+      });
+    } catch (error) {
+      toast({
+        title: 'Template upload failed',
+        description: error instanceof Error ? error.message : 'Please try again with a PNG or JPG image.',
+        variant: 'destructive',
+      });
+    } finally {
+      setFlyerTemplateUploading(false);
+      if (templateInputRef.current) templateInputRef.current.value = '';
+    }
+  };
+
+  const removeFlyerTemplate = () => {
+    updateFlyerTemplate.mutate({ data: { templatePath: null } }, {
+      onSuccess: (saved) => {
+        queryClient.setQueryData([...getGetCurrentUserFlyerTemplateQueryKey(), currentUser?.id], saved);
+        toast({ title: 'Flyer template removed', description: 'The standard and AI flyers are unchanged.' });
+      },
+      onError: (error) => {
+        toast({
+          title: 'Could not remove the flyer template',
+          description: error instanceof Error ? error.message : 'Please try again.',
+          variant: 'destructive',
+        });
+      },
+    });
   };
 
   const saveAgencySettings = () => {
@@ -321,6 +413,71 @@ export default function Settings() {
             </div>
           </CardContent>
         </Card>
+
+        {canManageFlyerTemplate && (
+          <>
+            <div id="flyer-template-settings" className="scroll-mt-6 space-y-1 md:col-span-1">
+              <h3 className="font-semibold text-lg flex items-center"><Palette className="w-5 h-5 mr-2 text-primary" /> Flyer Template</h3>
+              <p className="text-sm text-muted-foreground">Your personal design for property flyers in Office and the Agent app.</p>
+            </div>
+            <Card className="md:col-span-2">
+              <CardContent className="p-6 space-y-4">
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+                  {flyerTemplateQuery.data?.templatePath ? (
+                    <img
+                      src={`/api/storage${flyerTemplateQuery.data.templatePath}`}
+                      alt="Saved agent flyer template"
+                      className="h-44 w-full rounded-lg border object-cover sm:w-36"
+                    />
+                  ) : (
+                    <div className="flex h-44 w-full items-center justify-center rounded-lg border border-dashed bg-muted/40 text-sm text-muted-foreground sm:w-36">
+                      No template
+                    </div>
+                  )}
+                  <div className="space-y-3">
+                    <input
+                      ref={templateInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="hidden"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        if (file) void uploadFlyerTemplate(file);
+                      }}
+                    />
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => templateInputRef.current?.click()}
+                        disabled={flyerTemplateUploading || updateFlyerTemplate.isPending}
+                      >
+                        {flyerTemplateUploading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                        {flyerTemplateUploading ? 'Uploading…' : flyerTemplateQuery.data?.templatePath ? 'Replace template' : 'Upload template'}
+                      </Button>
+                      {flyerTemplateQuery.data?.templatePath && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          onClick={removeFlyerTemplate}
+                          disabled={updateFlyerTemplate.isPending || flyerTemplateUploading}
+                        >
+                          Remove
+                        </Button>
+                      )}
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      PNG, JPG, or WebP up to 10 MB. Use a portrait image; QuickProp adds the property photo and details in a readable panel.
+                    </p>
+                    {flyerTemplateQuery.isError && (
+                      <p className="text-sm text-destructive">Your saved flyer template could not be loaded.</p>
+                    )}
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          </>
+        )}
 
         <div className="space-y-1 md:col-span-1">
           <h3 className="font-semibold text-lg flex items-center"><BookOpen className="w-5 h-5 mr-2 text-primary" /> Brochure Content</h3>

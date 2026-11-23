@@ -679,6 +679,19 @@ export interface CurrentUserAvatarUpdate {
   avatarUrl: string;
 }
 
+export interface CurrentUserFlyerTemplateUpdate {
+  /**
+     * @maxLength 512
+     * @nullable
+     */
+  templatePath: string | null;
+}
+
+export interface CurrentUserFlyerTemplate {
+  /** @nullable */
+  templatePath: string | null;
+}
+
 export interface BrochureAgentLinkUpdate {
   /**
      * @minimum 1

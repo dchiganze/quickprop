@@ -11,9 +11,17 @@ import * as Haptics from 'expo-haptics';
 import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useQueryClient } from '@tanstack/react-query';
 import { useColors } from '@/hooks/useColors';
 import { useAuth } from '@/contexts/AuthContext';
 import { uploadOneMedia, useData } from '@/contexts/DataContext';
+import {
+  getGetCurrentUserFlyerTemplateQueryKey,
+  useGetCurrentUserFlyerTemplate,
+  useGetStoredMediaUrl,
+  useUpdateCurrentUserFlyerTemplate,
+} from '@workspace/api-client-react';
+import { getStoredMediaObjectPath } from '@/utils/listingPhoto';
 
 const BIOMETRIC_KEY = '@qp_biometric';
 const DARK_MODE_KEY = '@qp_dark_mode';
@@ -174,6 +182,7 @@ const ab = StyleSheet.create({
 export default function ProfileScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const queryClient = useQueryClient();
   const {
     user,
     logout,
@@ -187,6 +196,28 @@ export default function ProfileScreen() {
     .filter((uri): uri is string => Boolean(uri));
   const displayedAvatar = avatarUris.find(uri => !failedAvatarUris.includes(uri));
   const { properties, leads } = useData();
+  const canManageFlyerTemplate = !!user && ['agent', 'senior_agent', 'principal'].includes(user.role);
+  const flyerTemplateQuery = useGetCurrentUserFlyerTemplate({
+    query: {
+      queryKey: [...getGetCurrentUserFlyerTemplateQueryKey(), user?.id],
+      enabled: canManageFlyerTemplate,
+      staleTime: 5 * 60 * 1000,
+    },
+  });
+  const flyerTemplatePath = flyerTemplateQuery.data?.templatePath ?? null;
+  const flyerTemplateObjectPath = flyerTemplatePath ? getStoredMediaObjectPath(flyerTemplatePath) : undefined;
+  const flyerTemplateMedia = useGetStoredMediaUrl(
+    { objectPath: flyerTemplateObjectPath ?? '' },
+    {
+      query: {
+        queryKey: ['agent-flyer-template-media', user?.id, flyerTemplateObjectPath],
+        enabled: Boolean(flyerTemplateObjectPath && user?.id),
+        staleTime: 10 * 60 * 1000,
+        retry: 1,
+      },
+    },
+  );
+  const updateFlyerTemplate = useUpdateCurrentUserFlyerTemplate();
 
   // Sheet visibility
   const [shareOpen, setShareOpen] = useState(false);
@@ -198,6 +229,7 @@ export default function ProfileScreen() {
   const [editEmail, setEditEmail] = useState('');
   const [savingPersonal, setSavingPersonal] = useState(false);
   const [savingPhoto, setSavingPhoto] = useState(false);
+  const [savingFlyerTemplate, setSavingFlyerTemplate] = useState(false);
 
   // Edit phone
   const [editPhoneOpen, setEditPhoneOpen] = useState(false);
@@ -243,6 +275,70 @@ export default function ProfileScreen() {
       ],
       { cancelable: true },
     );
+  };
+
+  const handleFlyerTemplateUpload = async () => {
+    if (savingFlyerTemplate) return;
+    setSavingFlyerTemplate(true);
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert('Photo access required', 'Allow QuickProp to access your photo library to choose a flyer template.');
+        return;
+      }
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: false,
+        quality: 0.95,
+      });
+      if (result.canceled || !result.assets[0]) return;
+      const asset = result.assets[0];
+      const localInfo = Platform.OS !== 'web'
+        ? await FileSystem.getInfoAsync(asset.uri).catch(() => null)
+        : null;
+      const browserBlob = Platform.OS === 'web'
+        ? await fetch(asset.uri).then(response => response.blob())
+        : null;
+      const localFileSize = localInfo && 'size' in localInfo ? localInfo.size : undefined;
+      const fileSize = asset.fileSize ?? localFileSize ?? browserBlob?.size;
+      if (fileSize && fileSize > 10 * 1024 * 1024) {
+        throw new Error('Choose an image smaller than 10 MB.');
+      }
+      const uploadedUrl = await uploadOneMedia(asset.uri, 'image');
+      const templatePath = getStoredMediaObjectPath(uploadedUrl);
+      if (!templatePath) throw new Error('QuickProp could not save that template image.');
+      const saved = await updateFlyerTemplate.mutateAsync({ data: { templatePath } });
+      queryClient.setQueryData([...getGetCurrentUserFlyerTemplateQueryKey(), user?.id], saved);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      Alert.alert('Flyer template saved', 'The new template is now available in Office and the app.');
+    } catch (error) {
+      Alert.alert('Template not saved', error instanceof Error ? error.message : 'Please try again with a PNG or JPG image.');
+    } finally {
+      setSavingFlyerTemplate(false);
+    }
+  };
+
+  const handleFlyerTemplateRemove = () => {
+    Alert.alert('Remove flyer template?', 'The standard and AI flyers will remain available.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Remove',
+        style: 'destructive',
+        onPress: () => {
+          setSavingFlyerTemplate(true);
+          updateFlyerTemplate.mutateAsync({ data: { templatePath: null } })
+            .then(saved => {
+              queryClient.setQueryData([...getGetCurrentUserFlyerTemplateQueryKey(), user?.id], saved);
+              Alert.alert('Template removed', 'Your standard and AI flyers are unchanged.');
+            })
+            .catch(error => Alert.alert(
+              'Template not removed',
+              error instanceof Error ? error.message : 'Please try again.',
+            ))
+            .finally(() => setSavingFlyerTemplate(false));
+        },
+      },
+    ]);
   };
 
   const handleProfilePhoto = async () => {
@@ -543,6 +639,51 @@ export default function ProfileScreen() {
           onPress={() => router.push('/brochure')}
         />
       </View>
+
+      {canManageFlyerTemplate && (
+        <>
+          <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>FLYER TEMPLATE</Text>
+          <View style={[styles.section, { backgroundColor: colors.card, borderColor: colors.border, padding: 12 }]}>
+            <Text style={{ color: colors.mutedForeground, fontSize: 12, lineHeight: 17, marginBottom: 10 }}>
+              Upload one image to use as your template flyer background in the app and Office.
+            </Text>
+            {flyerTemplateMedia.data?.url ? (
+              <Image
+                source={{ uri: flyerTemplateMedia.data.url }}
+                resizeMode="cover"
+                style={{ width: '100%', height: 150, borderRadius: 10, marginBottom: 8 }}
+                accessibilityLabel="Saved flyer template preview"
+              />
+            ) : null}
+            <Row
+              icon="image-outline"
+              label={flyerTemplatePath ? 'Replace flyer template' : 'Upload flyer template'}
+              value={savingFlyerTemplate ? 'Saving…' : undefined}
+              onPress={() => { void handleFlyerTemplateUpload(); }}
+              chevron={!savingFlyerTemplate}
+              rightElement={savingFlyerTemplate
+                ? <ActivityIndicator size="small" color={colors.primary} />
+                : undefined}
+            />
+            {flyerTemplatePath && (
+              <Row
+                icon="trash-outline"
+                label="Remove flyer template"
+                onPress={handleFlyerTemplateRemove}
+                destructive
+              />
+            )}
+            <Text style={{ color: colors.mutedForeground, fontSize: 11, lineHeight: 15, marginTop: 8 }}>
+              PNG or JPG, up to 10 MB. Property details are added in a readable panel over the image.
+            </Text>
+            {flyerTemplateQuery.isError && (
+              <Text style={{ color: colors.destructive, fontSize: 12, marginTop: 6 }}>
+                The saved flyer template could not be loaded.
+              </Text>
+            )}
+          </View>
+        </>
+      )}
 
       {/* Support */}
       <Text style={[styles.sectionLabel, { color: colors.mutedForeground }]}>SUPPORT</Text>

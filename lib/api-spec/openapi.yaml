@@ -485,6 +485,40 @@ paths:
           description: Not logged in
         "403":
           description: Only marketplace agents can share a public avatar
+  /auth/flyer-template:
+    get:
+      operationId: getCurrentUserFlyerTemplate
+      tags: [auth]
+      summary: Get the signed-in agent's uploaded flyer template
+      responses:
+        "200":
+          description: Current agent flyer template
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CurrentUserFlyerTemplate"
+        "401": { description: Not logged in }
+        "403": { description: Only agents can use flyer templates }
+    patch:
+      operationId: updateCurrentUserFlyerTemplate
+      tags: [auth]
+      summary: Save or remove the signed-in agent's uploaded flyer template
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CurrentUserFlyerTemplateUpdate"
+      responses:
+        "200":
+          description: Updated current agent flyer template
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CurrentUserFlyerTemplate"
+        "400": { description: Invalid template path }
+        "401": { description: Not logged in }
+        "403": { description: Only agents can use flyer templates }
   /auth/brochure-agent-link:
     patch:
       operationId: updateCurrentUserBrochureAgentLink
@@ -3626,6 +3660,18 @@ components:
           type: string
           minLength: 1
           maxLength: 2048
+    CurrentUserFlyerTemplateUpdate:
+      type: object
+      required: [templatePath]
+      properties:
+        templatePath:
+          type: ["string", "null"]
+          maxLength: 512
+    CurrentUserFlyerTemplate:
+      type: object
+      required: [templatePath]
+      properties:
+        templatePath: { type: ["string", "null"] }
     BrochureAgentLinkUpdate:
       type: object
       required: [agentId]

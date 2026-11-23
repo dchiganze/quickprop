@@ -4,6 +4,7 @@ import {
   useGetProperty, getGetPropertyQueryKey, useUpdateProperty, useMarkPropertySold, useGetPropertyPriceHistory, 
   useGetPropertyActivity, useGetSeller, getGetSellerQueryKey, useListViewings, useListDocuments,
   useGenerateBrochure, useShareProperty, useListUsers, useGetCurrentUser,
+  getGetCurrentUserFlyerTemplateQueryKey, useGetCurrentUserFlyerTemplate,
   useGetMultiAgentProperty, getGetMultiAgentPropertyQueryKey, useUpdateAgencyRelationshipPrice,
   useUpdatePropertyHealth, useGetAdminAgencySettings
 } from '@workspace/api-client-react';
@@ -32,6 +33,7 @@ import {
   buildPropertyShareCaption,
   buildPropertySocialCaption,
   createPropertyShareCard,
+  createPropertyTemplateFlyer,
   openShareWindow,
   openSocialShareLink,
   shareCardWithCaption,
@@ -171,6 +173,13 @@ export default function PropertyDetail({ params }: { params: { id: string } }) {
   const { data: multiAgent } = useGetMultiAgentProperty(propertyId);
   const { data: officeUsers, isLoading: isLoadingUsers } = useListUsers();
   const { data: currentUser } = useGetCurrentUser();
+  const flyerTemplateQuery = useGetCurrentUserFlyerTemplate({
+    query: {
+      queryKey: [...getGetCurrentUserFlyerTemplateQueryKey(), currentUser?.id],
+      enabled: !!currentUser && ['agent', 'senior_agent', 'principal'].includes(currentUser.role),
+      staleTime: 5 * 60 * 1000,
+    },
+  });
   const { data: agencySettings } = useGetAdminAgencySettings();
   const agencyColors = getAgencyBrandColors(agencySettings);
   const sellerId = property?.sellerId;
@@ -709,6 +718,60 @@ export default function PropertyDetail({ params }: { params: { id: string } }) {
       : buildPropertyShareCaption(property, propertyUrl);
 
     performShare(channel, shareMessage);
+  };
+
+  const handleTemplateFlyer = () => {
+    const templatePath = flyerTemplateQuery.data?.templatePath;
+    if (!templatePath) {
+      toast({
+        title: 'Upload a flyer template first',
+        description: 'Open Settings to upload your agent flyer image.',
+      });
+      navigate('/settings#flyer-template-settings');
+      return;
+    }
+    if (!property) return;
+
+    const publicOrigin = getQuickPropPublicOrigin();
+    const propertyUrl = `${publicOrigin}/properties/${encodeURIComponent(property.reference.toLowerCase())}`;
+    const shareMessage = buildPropertyShareCaption(property, propertyUrl);
+    shareProperty.mutate({ id: propertyId, data: { channel: 'whatsapp' } }, {
+      onSuccess: async () => {
+        try {
+          const templateUrl = `${window.location.origin}/api/storage${templatePath}`;
+          const card = await createPropertyTemplateFlyer(
+            property,
+            templateUrl,
+            agencyColors.primaryColor,
+            currentUser?.name,
+            currentUser?.phone ?? undefined,
+          );
+          const result = await shareCardWithCaption(
+            card,
+            shareMessage,
+            property.title,
+            `quickprop-${property.reference}-template.jpg`,
+          );
+          toast({
+            title: 'Template flyer ready',
+            description: result === 'shared'
+              ? 'Your flyer and caption were sent to the share sheet.'
+              : 'Your flyer was downloaded and the caption was opened in WhatsApp.',
+          });
+        } catch (error) {
+          toast({
+            title: 'Could not create template flyer',
+            description: error instanceof Error ? error.message : 'Please try again.',
+            variant: 'destructive',
+          });
+        }
+      },
+      onError: (error) => toast({
+        title: 'Could not prepare template flyer',
+        description: error instanceof Error ? error.message : 'Please try again.',
+        variant: 'destructive',
+      }),
+    });
   };
 
   const confirmAvailability = () => {
@@ -1262,6 +1325,27 @@ export default function PropertyDetail({ params }: { params: { id: string } }) {
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium text-foreground">WhatsApp</p>
                     <p className="text-xs text-muted-foreground">Open WhatsApp with this property</p>
+                  </div>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleTemplateFlyer}
+                  disabled={shareProperty.isPending || flyerTemplateQuery.isLoading}
+                  className="group flex w-full items-center gap-3 rounded-lg border border-border p-3 text-left transition-colors hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-40"
+                  data-testid="share-template-flyer"
+                >
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10">
+                    <ImageIcon className="h-5 w-5 text-primary" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium text-foreground">Template Flyer</p>
+                    <p className="text-xs text-muted-foreground">
+                      {flyerTemplateQuery.data?.templatePath
+                        ? 'Use your saved design for this property'
+                        : 'Upload your agent template in Settings'}
+                    </p>
                   </div>
                   <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
                 </button>

@@ -433,6 +433,30 @@ export const UpdateCurrentUserAvatarResponse = zod.object({
 
 
 /**
+ * @summary Get the signed-in agent's uploaded flyer template
+ */
+export const GetCurrentUserFlyerTemplateResponse = zod.object({
+  "templatePath": zod.string().nullable()
+})
+
+
+/**
+ * @summary Save or remove the signed-in agent's uploaded flyer template
+ */
+export const updateCurrentUserFlyerTemplateBodyTemplatePathMax = 512;
+
+
+
+export const UpdateCurrentUserFlyerTemplateBody = zod.object({
+  "templatePath": zod.string().max(updateCurrentUserFlyerTemplateBodyTemplatePathMax).nullable()
+})
+
+export const UpdateCurrentUserFlyerTemplateResponse = zod.object({
+  "templatePath": zod.string().nullable()
+})
+
+
+/**
  * @summary Link the signed-in admin profile to an agent profile for brochures
  */
 
