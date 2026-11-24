@@ -64,6 +64,13 @@ function normalize(value: string | null | undefined): string {
     .replace(/\s+/g, " ");
 }
 
+function normalizePropertyType(value: string | null | undefined): string {
+  const normalized = normalize(value);
+  if (normalized === "home" || normalized === "homes") return "house";
+  if (normalized === "flat" || normalized === "flats") return "apartment";
+  return normalized;
+}
+
 function featureText(listing: NetworkListing): string {
   return normalize(`${listing.features.join(" ")} ${listing.description ?? ""}`);
 }
@@ -79,22 +86,25 @@ export function scoreNetworkMatch(
   listing: NetworkListing,
   weights: NetworkMatchWeights = DEFAULT_NETWORK_MATCH_WEIGHTS,
 ): NetworkMatch | null {
-  const wantedType = normalize(requirement.propertyType);
-  const actualType = normalize(listing.propertyType);
+  const wantedType = normalizePropertyType(requirement.propertyType);
+  const actualType = normalizePropertyType(listing.propertyType);
   const wantedTransaction = normalize(requirement.listingType);
   const actualTransaction = normalize(listing.listingType);
 
-  // Property type and sale/rent are essential: incomplete requirements are
-  // held for clarification rather than matched on a guess.
-  if (!wantedType || !actualType || wantedType !== actualType) return null;
-  if (!wantedTransaction || !actualTransaction || wantedTransaction !== actualTransaction) return null;
+  // Only enforce dimensions the agent supplied. Search requests can omit
+  // property type or sale/rent and still return results from their other criteria.
+  if (wantedType && (!actualType || wantedType !== actualType)) return null;
+  if (wantedTransaction && (!actualTransaction || wantedTransaction !== actualTransaction)) return null;
 
-  const reasons: string[] = [
-    `Property type matches: ${listing.propertyType}`,
-    `${listing.listingType === "rent" ? "Rental" : "Sale"} requirement matches`,
-  ];
-  let possible = weights.propertyType;
-  let earned = weights.propertyType;
+  const reasons: string[] = [];
+  let possible = 0;
+  let earned = 0;
+  if (wantedType || wantedTransaction) {
+    possible += weights.propertyType;
+    earned += weights.propertyType;
+    if (wantedType) reasons.push(`Property type matches: ${listing.propertyType}`);
+    if (wantedTransaction) reasons.push(`${listing.listingType === "rent" ? "Rental" : "Sale"} requirement matches`);
+  }
 
   const wantedAreas = requirement.areas.map(normalize).filter(Boolean);
   if (wantedAreas.length) {

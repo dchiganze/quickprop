@@ -12,6 +12,7 @@ import {
   cancelAgentNetworkSubmissionForAgent,
   confirmAgentNetworkSubmissionForAgent,
   findActiveNetworkAgentByWhatsAppPhone,
+  searchAgentNetworkListingsForAgent,
 } from "../routes/agent-network";
 import { isPublicProperty, syncPropertyToProduction } from "./publication-sync";
 import { storePrivateUploadForAgent } from "../routes/storage";
@@ -252,6 +253,96 @@ export function reviewItemReply(
   );
 }
 
+export function isDirectBuyerSearch(
+  message: WhatsAppIncomingMessage,
+  extraction: AgentNetworkExtraction,
+): boolean {
+  if (!["text", "image", "document", "audio"].includes(message.type) || extraction.items.length !== 1) return false;
+  const text = getWhatsAppMessageText(message);
+  if (/^\s*(?:buyer\s+(?:requirement|request)|save(?:\s+this)?\s+buyer\s+(?:requirement|request))\s*:/i.test(text)) {
+    return false;
+  }
+  const item = extraction.items[0];
+  const buyerRequirement = item?.buyerRequirement;
+  if (item?.intent !== "buyer_requirement" || !buyerRequirement) return false;
+  if (buyerRequirement.buyerName || buyerRequirement.phone || buyerRequirement.email) return false;
+  return true;
+}
+
+type DirectSearchResult = {
+  needsDetails: boolean;
+  matches: Array<{
+    listing: {
+      reference: string;
+      title: string;
+      price: number;
+      currency: string;
+      suburb: string;
+      city: string;
+      bedrooms: number | null;
+      propertyType: string;
+      listingType: string;
+    };
+    matchPercent: number;
+  }>;
+};
+
+export function directBuyerSearchReply(result: DirectSearchResult): WhatsAppBotReply {
+  if (result.needsDetails) {
+    return buttonsReply(
+      "Tell me at least one search detail, such as an area, maximum price, bedroom count, or property type. No buyer request was saved to your profile.",
+      [
+        { id: "qp:search_again", title: "New search" },
+        { id: "qp:menu", title: "Main menu" },
+      ],
+    );
+  }
+
+  const body = result.matches.length
+    ? [
+      `Here are ${result.matches.length} Agent Network listing${result.matches.length === 1 ? "" : "s"} matching your search:`,
+      ...result.matches.map(({ listing, matchPercent }, index) => {
+        const price = listing.price > 0 ? `${listing.currency} ${listing.price.toLocaleString()}` : "Price on request";
+        const location = [listing.suburb, listing.city].filter(Boolean).join(", ");
+        const bedrooms = listing.bedrooms ? `${listing.bedrooms} bed ` : "";
+        return `${index + 1}. ${listing.reference} — ${listing.title}\n   ${bedrooms}${listing.propertyType} for ${listing.listingType} · ${price}${location ? ` · ${location}` : ""} · ${matchPercent}% match`;
+      }),
+      "These are agent listings open to collaboration. Contact details remain hidden until both agents agree. No buyer request was saved to your profile.",
+      "To widen the search, tap “Expand search” and send the new criteria you want to include.",
+    ].join("\n")
+    : [
+      "I couldn’t find Agent Network listings matching all of those details.",
+      "You can widen the area, raise the budget, or adjust the bedroom requirement. No buyer request was saved to your profile.",
+      "Tap “Expand search” to send revised criteria, or start a new search.",
+    ].join("\n");
+
+  return buttonsReply(body, [
+    { id: "qp:expand_search", title: "Expand search" },
+    { id: "qp:search_again", title: "New search" },
+    { id: "qp:menu", title: "Main menu" },
+  ]);
+}
+
+function expandSearchReply(): WhatsAppBotReply {
+  return buttonsReply(
+    "Send a revised search with the changes you want, such as nearby areas, a higher maximum price, or fewer bedrooms. I’ll search the new criteria without saving a buyer request to your profile.",
+    [
+      { id: "qp:search_again", title: "New search" },
+      { id: "qp:menu", title: "Main menu" },
+    ],
+  );
+}
+
+function newSearchReply(): WhatsAppBotReply {
+  return buttonsReply(
+    "Send a property search in your own words, for example: “Find me a 3 bedroom home in Avondale under USD 275,000.” It won’t be saved as a buyer request to your profile.",
+    [
+      { id: "qp:expand_search", title: "Expand search" },
+      { id: "qp:menu", title: "Main menu" },
+    ],
+  );
+}
+
 function moreReviewOptionsReply(
   item: AgentNetworkExtraction["items"][number],
   itemNumber: number,
@@ -420,6 +511,16 @@ async function createWhatsAppSubmission(
   }).returning();
   try {
     const extraction = await extractAgentNetworkSubmission({ message: messageText, files });
+    if (isDirectBuyerSearch(message, extraction)) {
+      const item = extraction.items[0]!;
+      const result = await searchAgentNetworkListingsForAgent(agent.id, item.buyerRequirement ?? {});
+      await db.update(agentNetworkSubmissionsTable).set({
+        status: "cancelled",
+        extraction: null,
+        updatedAt: new Date(),
+      }).where(eq(agentNetworkSubmissionsTable.id, submission.id));
+      return { submissionId: 0, reply: directBuyerSearchReply(result) };
+    }
     const [row] = await db.update(agentNetworkSubmissionsTable).set({
       extraction,
       status: "needs_review",
@@ -663,6 +764,8 @@ async function withdrawAgentListing(agent: NetworkAgent, listingId: number): Pro
 async function handleCommand(agent: NetworkAgent, command: WhatsAppCommand): Promise<WhatsAppBotReply> {
   if (command.kind === "help") return mainMenuReply(agent);
   if (command.kind === "add_listing") return addListingReply();
+  if (command.kind === "expand_search") return expandSearchReply();
+  if (command.kind === "search_again") return newSearchReply();
   if (command.kind === "view_listings") return listingSelectionReply(agent.id, command.page, "view");
   if (command.kind === "remove_listing") return listingSelectionReply(agent.id, command.page, "remove");
   if (command.kind === "view_listing") return listingDetailReply(agent.id, command.listingId, "view");

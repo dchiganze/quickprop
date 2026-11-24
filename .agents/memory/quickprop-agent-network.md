@@ -15,6 +15,12 @@ The QuickProp WhatsApp bot is only for licensed agents.
 
 **How to apply:** Treat bot commands and collaboration-listing discovery as agent-only. Keep access tied to a licensed agent profile and do not expose agent collaboration inventory through a public or buyer flow.
 
+Single buyer searches from text, voice notes, or one-item attachments should return matching Agent Network listings immediately without saving a buyer requirement. Search expansion is user-controlled; explicit messages prefixed “Buyer requirement:”, requests containing buyer contact details, and multi-item uploads stay in the review flow.
+
+**Why:** The user confirmed this bot behavior after seeing the review screen interrupt a property search.
+
+**How to apply:** Search only open-to-collaboration listings from other active agents, show the results in the reply, and let the agent send revised criteria if they want to broaden the search.
+
 To subscribe the production app to a WABA, use Graph API Explorer with `POST /{WABA_ID}/subscribed_apps`. The numeric QuickProp ID in Business Settings → Messaging accounts is the WABA ID; a successful response is `{"success":true}`. The webhook's `messages` field must also be subscribed.
 
 **Why:** Meta's `subscribed_apps` edge is an action; GET is not the way to create the subscription, and the `selected_asset_id` in a Business Settings URL may not be the WABA ID.

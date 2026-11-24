@@ -200,6 +200,66 @@ async function createNetworkMatchesForRequirement(
   return matches;
 }
 
+export async function searchAgentNetworkListingsForAgent(
+  agentId: number,
+  input: Record<string, unknown>,
+) {
+  const requirement: NetworkRequirement = {
+    id: 0,
+    propertyType: textValue(input.propertyType, 80),
+    listingType: input.listingType === "rent" || input.listingType === "sale"
+      ? input.listingType
+      : null,
+    areas: stringArray(input.areas, 10),
+    budgetMin: numberValue(input.budgetMin),
+    budgetMax: numberValue(input.budgetMax),
+    bedroomsMin: integerValue(input.bedroomsMin),
+    bedroomsMax: integerValue(input.bedroomsMax),
+    requiredFeatures: stringArray(input.requiredFeatures),
+    preferredFeatures: stringArray(input.preferredFeatures),
+    otherPreferences: stringArray(input.otherPreferences),
+  };
+  const hasSearchCriteria = Boolean(
+    requirement.propertyType
+    || requirement.listingType
+    || requirement.areas.length
+    || requirement.budgetMin != null
+    || requirement.budgetMax != null
+    || requirement.bedroomsMin != null
+    || requirement.bedroomsMax != null
+    || requirement.requiredFeatures.length
+    || requirement.preferredFeatures.length
+    || requirement.otherPreferences?.length,
+  );
+  if (!hasSearchCriteria) return { needsDetails: true as const, matches: [] };
+
+  const candidates = await db.select().from(propertiesTable).where(activeListingCondition());
+  const activeAgents = await activeNetworkAgentIds(candidates.map((property) => property.agentId ?? 0));
+  const requestedAreas = requirement.areas.map((area) => area.trim().toLowerCase());
+  const requestedCurrency = textValue(input.currency, 3)?.toUpperCase();
+  const properties = candidates.filter((property) => {
+    if (!property.agentId || property.agentId === agentId || !activeAgents.has(property.agentId)) return false;
+    if (requestedCurrency && property.currency.toUpperCase() !== requestedCurrency) return false;
+    if (requestedAreas.length && !requestedAreas.some((area) => (
+      property.suburb.trim().toLowerCase() === area || property.city.trim().toLowerCase() === area
+    ))) return false;
+    if (requirement.budgetMin != null && property.price < requirement.budgetMin) return false;
+    if (requirement.budgetMax != null && property.price > requirement.budgetMax) return false;
+    if (requirement.bedroomsMin != null && (property.bedrooms ?? 0) < requirement.bedroomsMin) return false;
+    if (requirement.bedroomsMax != null && (property.bedrooms ?? 0) > requirement.bedroomsMax) return false;
+    return true;
+  });
+  const byId = new Map(properties.map((property) => [property.id, property]));
+  const matches = matchNetworkListings(requirement, properties.map(networkListing))
+    .map((match) => {
+      const listing = byId.get(match.propertyId);
+      return listing ? { listing, matchPercent: match.matchPercent, reasons: match.reasons } : null;
+    })
+    .filter((match): match is NonNullable<typeof match> => match !== null)
+    .slice(0, 5);
+  return { needsDetails: false as const, matches };
+}
+
 async function createNetworkMatchesForListing(
   property: typeof propertiesTable.$inferSelect,
 ) {

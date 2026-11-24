@@ -47,6 +47,16 @@ test("does not match a different property type or sale/rent requirement", () => 
   assert.equal(scoreNetworkMatch({ ...requirement, listingType: "rent" }, listing), null);
 });
 
+test("a search can return results when sale or rent was not specified", () => {
+  const forSale = scoreNetworkMatch({ ...requirement, listingType: null }, listing);
+  const forRent = scoreNetworkMatch(
+    { ...requirement, listingType: null },
+    { ...listing, listingType: "rent" },
+  );
+  assert.ok(forSale);
+  assert.ok(forRent);
+});
+
 test("required features are hard requirements; preferred features affect score only", () => {
   assert.equal(
     scoreNetworkMatch(requirement, { ...listing, features: ["Solar"], description: "" }),

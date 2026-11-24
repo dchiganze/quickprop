@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentNetworkExtraction } from "@workspace/db";
-import { previewReply, reviewItemReply } from "./whatsapp-agent-flow";
+import {
+  directBuyerSearchReply,
+  isDirectBuyerSearch,
+  previewReply,
+  reviewItemReply,
+} from "./whatsapp-agent-flow";
 
 const pendingListing: AgentNetworkExtraction["items"][number] = {
   intent: "property",
@@ -13,6 +18,84 @@ const pendingListing: AgentNetworkExtraction["items"][number] = {
   },
   reviewStatus: "needs_review",
 };
+
+const pendingBuyerRequirement: AgentNetworkExtraction["items"][number] = {
+  intent: "buyer_requirement",
+  confidence: 1,
+  buyerRequirement: {
+    propertyType: "home",
+    listingType: null,
+    budgetMax: 275_000,
+    areas: ["Avondale"],
+    bedroomsMin: 3,
+  },
+  reviewStatus: "needs_review",
+};
+
+test("a single buyer search returns matches directly but explicit requirements still review", () => {
+  const extraction = { items: [pendingBuyerRequirement] };
+  assert.equal(isDirectBuyerSearch({
+    id: "wamid-search",
+    from: "263771234567",
+    type: "text",
+    text: { body: "Find me a 3 bedroom home in Avondale. Max price USD 275,000" },
+  }, extraction), true);
+  assert.equal(isDirectBuyerSearch({
+    id: "wamid-requirement",
+    from: "263771234567",
+    type: "text",
+    text: { body: "Buyer requirement: John needs a 3 bedroom home in Avondale" },
+  }, extraction), false);
+  assert.equal(isDirectBuyerSearch({
+    id: "wamid-voice-search",
+    from: "263771234567",
+    type: "audio",
+    audio: { voice: true },
+  }, extraction), true);
+  assert.equal(isDirectBuyerSearch({
+    id: "wamid-named-buyer",
+    from: "263771234567",
+    type: "text",
+    text: { body: "Find a home for John in Avondale" },
+  }, {
+    items: [{
+      ...pendingBuyerRequirement,
+      buyerRequirement: { ...pendingBuyerRequirement.buyerRequirement!, buyerName: "John" },
+    }],
+  }), false);
+  assert.equal(isDirectBuyerSearch({
+    id: "wamid-batch",
+    from: "263771234567",
+    type: "text",
+    text: { body: "Avondale buyer requirements" },
+  }, { items: [pendingBuyerRequirement, pendingBuyerRequirement] }), false);
+});
+
+test("direct search shows collaboration results and an optional expand action", () => {
+  const reply = directBuyerSearchReply({
+    needsDetails: false,
+    matches: [{
+      listing: {
+        reference: "QP-0041",
+        title: "Avondale family home",
+        price: 250_000,
+        currency: "USD",
+        suburb: "Avondale",
+        city: "Harare",
+        bedrooms: 3,
+        propertyType: "house",
+        listingType: "sale",
+      },
+      matchPercent: 92,
+    }],
+  });
+  assert.equal(reply.kind, "buttons");
+  if (reply.kind !== "buttons") return;
+  assert.match(reply.body, /Here are 1 Agent Network listing/);
+  assert.match(reply.body, /QP-0041/);
+  assert.match(reply.body, /No buyer request was saved to your profile/);
+  assert.deepEqual(reply.buttons.map((button) => button.title), ["Expand search", "New search", "Main menu"]);
+});
 
 test("voice-note review says what was understood and what to do next", () => {
   const reply = previewReply(

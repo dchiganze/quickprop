@@ -51,6 +51,8 @@ export type WhatsAppCommand =
   | { kind: "cancel_pending"; submissionId?: number }
   | { kind: "cancel" }
   | { kind: "list"; page: number }
+  | { kind: "expand_search" }
+  | { kind: "search_again" }
   | { kind: "confirm"; itemNumber: number; shareWithNetwork: boolean; submissionId?: number }
   | { kind: "update"; itemNumber: number; assignments: Array<{ field: string; value: string }> };
 
@@ -182,7 +184,7 @@ export function parseWhatsAppCommand(text: string): WhatsAppCommand | null {
       }
     }
   }
-  const action = /^qp:(menu|add|view|remove|view_page|remove_page|view_select|remove_select|remove_confirm|review|review_page|review_more|edit|cancel_pending|confirm_private|confirm_share)(?::(\d+))?$/i.exec(value);
+  const action = /^qp:(menu|add|view|remove|view_page|remove_page|view_select|remove_select|remove_confirm|review|review_page|review_more|edit|cancel_pending|confirm_private|confirm_share|expand_search|search_again)(?::(\d+))?$/i.exec(value);
   if (action) {
     const number = Number(action[2] ?? 1);
     switch (action[1]!.toLowerCase()) {
@@ -204,6 +206,10 @@ export function parseWhatsAppCommand(text: string): WhatsAppCommand | null {
         return Number.isSafeInteger(number) && number > 0 ? { kind: "choose_listing_for_removal", listingId: number } : null;
       case "remove_confirm":
         return Number.isSafeInteger(number) && number > 0 ? { kind: "confirm_remove_listing", listingId: number } : null;
+      case "expand_search":
+        return { kind: "expand_search" };
+      case "search_again":
+        return { kind: "search_again" };
       case "review":
         return Number.isSafeInteger(number) && number > 0 ? { kind: "review_item", itemNumber: number } : null;
       case "review_page":
