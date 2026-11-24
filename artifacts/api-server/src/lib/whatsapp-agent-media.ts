@@ -1,7 +1,7 @@
 import path from "node:path";
 import { ReplitConnectors } from "@replit/connectors-sdk";
 import { storePrivateUploadForAgent } from "../routes/storage";
-import type { WhatsAppBotReply, WhatsAppIncomingMessage, WhatsAppMediaPayload } from "./agent-network-whatsapp";
+import type { WhatsAppBotReply, WhatsAppBotResponse, WhatsAppIncomingMessage, WhatsAppMediaPayload } from "./agent-network-whatsapp";
 
 const connectors = new ReplitConnectors();
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
@@ -146,6 +146,18 @@ export function buildWhatsAppMessagePayload(recipient: string, reply: WhatsAppBo
       text: { preview_url: false, body: reply.body.slice(0, 4000) },
     };
   }
+  if (reply.kind === "image") {
+    return {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to: recipient,
+      type: "image",
+      image: {
+        link: reply.imageUrl,
+        caption: reply.body.slice(0, 1024),
+      },
+    };
+  }
   if (reply.kind === "buttons") {
     if (reply.buttons.length < 1 || reply.buttons.length > 3) {
       throw new Error("WhatsApp reply messages must contain between one and three buttons.");
@@ -157,6 +169,9 @@ export function buildWhatsAppMessagePayload(recipient: string, reply: WhatsAppBo
       type: "interactive",
       interactive: {
         type: "button",
+        ...(reply.imageUrl
+          ? { header: { type: "image", image: { link: reply.imageUrl } } }
+          : {}),
         body: { text: reply.body.slice(0, 1024) },
         ...(reply.footer ? { footer: { text: reply.footer.slice(0, 60) } } : {}),
         action: {
@@ -197,6 +212,39 @@ export function buildWhatsAppMessagePayload(recipient: string, reply: WhatsAppBo
 }
 
 export async function sendWhatsAppReply(
+  phoneNumberId: string,
+  recipient: string,
+  reply: WhatsAppBotResponse,
+): Promise<void> {
+  if (reply.kind === "sequence") {
+    for (const message of reply.replies) {
+      await sendWhatsAppReply(phoneNumberId, recipient, message);
+    }
+    return;
+  }
+  try {
+    await sendSingleWhatsAppReply(phoneNumberId, recipient, reply);
+  } catch (error) {
+    if (reply.kind === "image") {
+      await sendSingleWhatsAppReply(phoneNumberId, recipient, {
+        kind: "text",
+        body: `${reply.body}\nPhoto unavailable`,
+      });
+      return;
+    }
+    if (reply.kind === "buttons" && reply.imageUrl) {
+      const { imageUrl: _imageUrl, ...withoutImage } = reply;
+      await sendSingleWhatsAppReply(phoneNumberId, recipient, {
+        ...withoutImage,
+        body: `${reply.body}\nPhoto unavailable`,
+      });
+      return;
+    }
+    throw error;
+  }
+}
+
+async function sendSingleWhatsAppReply(
   phoneNumberId: string,
   recipient: string,
   reply: WhatsAppBotReply,

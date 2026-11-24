@@ -105,6 +105,10 @@ test("WhatsApp commands are explicit and update fields use semicolon separators"
   });
   assert.deepEqual(parseWhatsAppCommand("list 2"), { kind: "list", page: 2 });
   assert.deepEqual(parseWhatsAppCommand("qp:expand_search"), { kind: "expand_search" });
+  assert.deepEqual(parseWhatsAppCommand("qp:request_collab:42"), {
+    kind: "request_collaboration",
+    propertyId: 42,
+  });
   assert.deepEqual(parseWhatsAppCommand("qp:search_again"), { kind: "search_again" });
   for (const greeting of ["hi", "hello", "hey", "good morning", "Hi Douglas!", "HELP", "start", "menu"]) {
     assert.deepEqual(parseWhatsAppCommand(greeting), { kind: "help" });

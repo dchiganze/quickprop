@@ -19,7 +19,7 @@ Single buyer searches from text, voice notes, or one-item attachments should ret
 
 **Why:** The user confirmed this bot behavior after seeing the review screen interrupt a property search.
 
-**How to apply:** Search only open-to-collaboration listings from other active agents, show the results in the reply, and let the agent send revised criteria if they want to broaden the search.
+**How to apply:** Show active open-to-collaboration results immediately, including the sender's own eligible listings; omit collaboration-request actions on the sender's own properties. Let the agent send revised criteria if they want to broaden the search.
 
 For WhatsApp discovery, use the shared property's `collaborationEnabled` value from Office/mobile “Open to collaboration”; do not require `networkEnabled`, which is a separate Agent Network opt-in. Include the sender's own eligible listing in direct search results.
 

@@ -171,7 +171,7 @@ function activeWhatsAppCollaborationListingCondition() {
   return and(
     eq(propertiesTable.collaborationEnabled, true),
     eq(propertiesTable.availabilityStatus, "available"),
-    inArray(propertiesTable.status, ["draft", "internal_only", "public", "private_listing"]),
+    eq(propertiesTable.status, "public"),
   );
 }
 
@@ -269,7 +269,7 @@ export async function searchAgentNetworkListingsForAgent(
       return listing ? { listing, matchPercent: match.matchPercent, reasons: match.reasons } : null;
     })
     .filter((match): match is NonNullable<typeof match> => match !== null)
-    .slice(0, 5);
+    .slice(0, 10);
   return { needsDetails: false as const, matches };
 }
 

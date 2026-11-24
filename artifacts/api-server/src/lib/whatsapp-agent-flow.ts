@@ -1,6 +1,7 @@
-import { and, count, desc, eq, gte } from "drizzle-orm";
+import { and, count, desc, eq, gte, inArray } from "drizzle-orm";
 import {
   agentNetworkSubmissionsTable,
+  collaborationMatchRequestsTable,
   db,
   propertiesTable,
   type AgentNetworkAttachment,
@@ -15,12 +16,13 @@ import {
   searchAgentNetworkListingsForAgent,
 } from "../routes/agent-network";
 import { isPublicProperty, syncPropertyToProduction } from "./publication-sync";
-import { storePrivateUploadForAgent } from "../routes/storage";
+import { getPrivateObjectDownloadUrl, storePrivateUploadForAgent } from "../routes/storage";
 import { extractAgentNetworkSubmission } from "./agent-network-extraction";
 import {
   getWhatsAppMessageText,
   parseWhatsAppCommand,
   type WhatsAppBotReply,
+  type WhatsAppBotResponse,
   type WhatsAppCommand,
   type WhatsAppIncomingMessage,
 } from "./agent-network-whatsapp";
@@ -273,6 +275,8 @@ type DirectSearchResult = {
   needsDetails: boolean;
   matches: Array<{
     listing: {
+      id: number;
+      agentId: number | null;
       reference: string;
       title: string;
       price: number;
@@ -282,12 +286,37 @@ type DirectSearchResult = {
       bedrooms: number | null;
       propertyType: string;
       listingType: string;
+      photos: string[] | null;
+      coverImage: string | null;
     };
     matchPercent: number;
   }>;
 };
 
-export function directBuyerSearchReply(result: DirectSearchResult): WhatsAppBotReply {
+function storedObjectPathFromPhoto(photo: string): string | null {
+  if (/^https:\/\//i.test(photo)) return null;
+  const match = /\/objects\/(uploads\/\d+\/[a-f0-9-]+\.[a-z0-9]{1,8})$/i.exec(photo);
+  return match ? `/objects/${match[1]}` : null;
+}
+
+async function whatsappPhotoUrl(listing: DirectSearchResult["matches"][number]["listing"]): Promise<string | undefined> {
+  const photo = [listing.photos?.[0], listing.coverImage]
+    .find((value): value is string => typeof value === "string" && value.trim().length > 0)?.trim();
+  if (!photo) return undefined;
+  const storedPath = storedObjectPathFromPhoto(photo);
+  if (storedPath) return getPrivateObjectDownloadUrl(storedPath);
+  try {
+    const url = new URL(photo);
+    return url.protocol === "https:" && !url.username && !url.password ? url.toString() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export async function directBuyerSearchReply(
+  result: DirectSearchResult,
+  requesterAgentId: number,
+): Promise<WhatsAppBotResponse> {
   if (result.needsDetails) {
     return buttonsReply(
       "Tell me at least one search detail, such as an area, maximum price, bedroom count, or property type. No buyer request was saved to your profile.",
@@ -298,29 +327,63 @@ export function directBuyerSearchReply(result: DirectSearchResult): WhatsAppBotR
     );
   }
 
-  const body = result.matches.length
-    ? [
-      `Here are ${result.matches.length} Agent Network listing${result.matches.length === 1 ? "" : "s"} matching your search:`,
-      ...result.matches.map(({ listing, matchPercent }, index) => {
-        const price = listing.price > 0 ? `${listing.currency} ${listing.price.toLocaleString()}` : "Price on request";
-        const location = [listing.suburb, listing.city].filter(Boolean).join(", ");
-        const bedrooms = listing.bedrooms ? `${listing.bedrooms} bed ` : "";
-        return `${index + 1}. ${listing.reference} — ${listing.title}\n   ${bedrooms}${listing.propertyType} for ${listing.listingType} · ${price}${location ? ` · ${location}` : ""} · ${matchPercent}% match`;
-      }),
-      "These are agent listings open to collaboration. Contact details remain hidden until both agents agree. No buyer request was saved to your profile.",
-      "To widen the search, tap “Expand search” and send the new criteria you want to include.",
-    ].join("\n")
-    : [
+  if (!result.matches.length) {
+    return buttonsReply([
       "I couldn’t find Agent Network listings matching all of those details.",
       "You can widen the area, raise the budget, or adjust the bedroom requirement. No buyer request was saved to your profile.",
       "Tap “Expand search” to send revised criteria, or start a new search.",
-    ].join("\n");
+    ].join("\n"), [
+      { id: "qp:expand_search", title: "Expand search" },
+      { id: "qp:search_again", title: "New search" },
+      { id: "qp:menu", title: "Main menu" },
+    ]);
+  }
 
-  return buttonsReply(body, [
-    { id: "qp:expand_search", title: "Expand search" },
-    { id: "qp:search_again", title: "New search" },
-    { id: "qp:menu", title: "Main menu" },
-  ]);
+  const matches = result.matches.slice(0, 10);
+  const replies = await Promise.all(matches.map(async ({ listing, matchPercent }, index): Promise<WhatsAppBotReply> => {
+    const price = listing.price > 0 ? `${listing.currency} ${listing.price.toLocaleString()}` : "Price on request";
+    const location = [listing.suburb, listing.city].filter(Boolean).join(", ");
+    const bedrooms = listing.bedrooms ? `${listing.bedrooms} bed ` : "";
+    const isOwnListing = listing.agentId === requesterAgentId;
+    const body = [
+      `${index + 1}/${matches.length} · ${listing.reference} — ${listing.title}`,
+      `${bedrooms}${listing.propertyType} for ${listing.listingType} · ${price}${location ? ` · ${location}` : ""} · ${matchPercent}% match`,
+      ...(isOwnListing ? ["Your listing"] : []),
+    ].join("\n");
+    const hasConfiguredPhoto = Boolean(listing.photos?.some((value) => value.trim()) || listing.coverImage?.trim());
+    let imageUrl: string | undefined;
+    let photoUnavailable = false;
+    try {
+      imageUrl = await whatsappPhotoUrl(listing);
+      photoUnavailable = hasConfiguredPhoto && !imageUrl;
+    } catch {
+      photoUnavailable = hasConfiguredPhoto;
+    }
+    const messageBody = photoUnavailable ? `${body}\nPhoto unavailable` : body;
+    const buttons = [
+      ...(!isOwnListing
+        ? [{ id: `qp:request_collab:${listing.id}`, title: "Request collab" }]
+        : []),
+      ...(index === matches.length - 1
+        ? [
+          { id: "qp:search_again", title: "New Search" },
+          { id: "qp:menu", title: "Main Menu" },
+        ]
+        : []),
+    ];
+    if (buttons.length) {
+      return {
+        kind: "buttons",
+        body: messageBody,
+        buttons,
+        ...(imageUrl ? { imageUrl } : {}),
+      };
+    }
+    return imageUrl
+      ? { kind: "image", body: messageBody, imageUrl }
+      : { kind: "text", body: messageBody };
+  }));
+  return { kind: "sequence", replies };
 }
 
 function expandSearchReply(): WhatsAppBotReply {
@@ -340,6 +403,55 @@ function newSearchReply(): WhatsAppBotReply {
       { id: "qp:expand_search", title: "Expand search" },
       { id: "qp:menu", title: "Main menu" },
     ],
+  );
+}
+
+const ACTIVE_COLLABORATION_REQUEST_STATUSES = ["pending", "approved"] as const;
+
+async function requestCollaborationReply(agent: NetworkAgent, propertyId: number): Promise<WhatsAppBotReply> {
+  const finish = (body: string) => buttonsReply(body, [
+    { id: "qp:search_again", title: "New Search" },
+    { id: "qp:menu", title: "Main Menu" },
+  ]);
+  const [property] = await db.select({
+    id: propertiesTable.id,
+    agentId: propertiesTable.agentId,
+    branchId: propertiesTable.branchId,
+    reference: propertiesTable.reference,
+    status: propertiesTable.status,
+    availabilityStatus: propertiesTable.availabilityStatus,
+    collaborationEnabled: propertiesTable.collaborationEnabled,
+  }).from(propertiesTable).where(eq(propertiesTable.id, propertyId)).limit(1);
+  if (!property || property.status !== "public" || property.availabilityStatus !== "available"
+    || !property.collaborationEnabled || !property.agentId || !property.branchId) {
+    return finish("This listing is no longer available for collaboration.");
+  }
+  if (property.agentId === agent.id) {
+    return finish("This is your own listing, so you can’t request collaboration on it.");
+  }
+  const [existing] = await db.select({ id: collaborationMatchRequestsTable.id })
+    .from(collaborationMatchRequestsTable)
+    .where(and(
+      eq(collaborationMatchRequestsTable.requesterId, agent.id),
+      eq(collaborationMatchRequestsTable.propertyId, property.id),
+      inArray(collaborationMatchRequestsTable.status, [...ACTIVE_COLLABORATION_REQUEST_STATUSES]),
+    )).limit(1);
+  if (existing) {
+    return finish(`You already have an open collaboration request for ${property.reference}.`);
+  }
+  try {
+    await db.insert(collaborationMatchRequestsTable).values({
+      requesterId: agent.id,
+      propertyOwnerId: property.agentId,
+      propertyId: property.id,
+      message: null,
+    });
+  } catch (error) {
+    if ((error as { code?: string }).code !== "23505") throw error;
+    return finish(`You already have an open collaboration request for ${property.reference}.`);
+  }
+  return finish(
+    `Your collaboration request for ${property.reference} was sent. The owner can review it in QuickProp; contact details remain hidden until it is accepted.`,
   );
 }
 
@@ -461,7 +573,7 @@ async function createWhatsAppSubmission(
   message: WhatsAppIncomingMessage,
   phoneNumberId: string,
   messageText: string,
-): Promise<{ submissionId: number; reply: WhatsAppBotReply }> {
+): Promise<{ submissionId: number; reply: WhatsAppBotResponse }> {
   const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
   const [recentCount] = await db.select({ count: count() })
     .from(agentNetworkSubmissionsTable)
@@ -519,7 +631,7 @@ async function createWhatsAppSubmission(
         extraction: null,
         updatedAt: new Date(),
       }).where(eq(agentNetworkSubmissionsTable.id, submission.id));
-      return { submissionId: 0, reply: directBuyerSearchReply(result) };
+      return { submissionId: 0, reply: await directBuyerSearchReply(result, agent.id) };
     }
     const [row] = await db.update(agentNetworkSubmissionsTable).set({
       extraction,
@@ -766,6 +878,9 @@ async function handleCommand(agent: NetworkAgent, command: WhatsAppCommand): Pro
   if (command.kind === "add_listing") return addListingReply();
   if (command.kind === "expand_search") return expandSearchReply();
   if (command.kind === "search_again") return newSearchReply();
+  if (command.kind === "request_collaboration") {
+    return requestCollaborationReply(agent, command.propertyId);
+  }
   if (command.kind === "view_listings") return listingSelectionReply(agent.id, command.page, "view");
   if (command.kind === "remove_listing") return listingSelectionReply(agent.id, command.page, "remove");
   if (command.kind === "view_listing") return listingDetailReply(agent.id, command.listingId, "view");
@@ -877,7 +992,7 @@ async function handleCommand(agent: NetworkAgent, command: WhatsAppCommand): Pro
 export async function processWhatsAppAgentMessage(
   message: WhatsAppIncomingMessage,
   phoneNumberId: string,
-): Promise<{ reply?: WhatsAppBotReply; submissionId?: number }> {
+): Promise<{ reply?: WhatsAppBotResponse; submissionId?: number }> {
   const sender = message.from;
   if (!sender) return {};
   const agent = await findActiveNetworkAgentByWhatsAppPhone(sender);

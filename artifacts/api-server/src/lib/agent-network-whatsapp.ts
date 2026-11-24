@@ -27,7 +27,8 @@ export type WhatsAppReplyButton = { id: string; title: string };
 export type WhatsAppListRow = { id: string; title: string; description?: string };
 export type WhatsAppBotReply =
   | { kind: "text"; body: string }
-  | { kind: "buttons"; body: string; buttons: WhatsAppReplyButton[]; footer?: string }
+  | { kind: "image"; body: string; imageUrl: string }
+  | { kind: "buttons"; body: string; buttons: WhatsAppReplyButton[]; footer?: string; imageUrl?: string }
   | {
     kind: "list";
     body: string;
@@ -35,6 +36,9 @@ export type WhatsAppBotReply =
     sections: Array<{ title: string; rows: WhatsAppListRow[] }>;
     footer?: string;
   };
+export type WhatsAppBotResponse =
+  | WhatsAppBotReply
+  | { kind: "sequence"; replies: WhatsAppBotReply[] };
 
 export type WhatsAppCommand =
   | { kind: "help" }
@@ -53,6 +57,7 @@ export type WhatsAppCommand =
   | { kind: "list"; page: number }
   | { kind: "expand_search" }
   | { kind: "search_again" }
+  | { kind: "request_collaboration"; propertyId: number }
   | { kind: "confirm"; itemNumber: number; shareWithNetwork: boolean; submissionId?: number }
   | { kind: "update"; itemNumber: number; assignments: Array<{ field: string; value: string }> };
 
@@ -184,7 +189,7 @@ export function parseWhatsAppCommand(text: string): WhatsAppCommand | null {
       }
     }
   }
-  const action = /^qp:(menu|add|view|remove|view_page|remove_page|view_select|remove_select|remove_confirm|review|review_page|review_more|edit|cancel_pending|confirm_private|confirm_share|expand_search|search_again)(?::(\d+))?$/i.exec(value);
+  const action = /^qp:(menu|add|view|remove|view_page|remove_page|view_select|remove_select|remove_confirm|review|review_page|review_more|edit|cancel_pending|confirm_private|confirm_share|expand_search|search_again|request_collab)(?::(\d+))?$/i.exec(value);
   if (action) {
     const number = Number(action[2] ?? 1);
     switch (action[1]!.toLowerCase()) {
@@ -210,6 +215,10 @@ export function parseWhatsAppCommand(text: string): WhatsAppCommand | null {
         return { kind: "expand_search" };
       case "search_again":
         return { kind: "search_again" };
+      case "request_collab":
+        return Number.isSafeInteger(number) && number > 0
+          ? { kind: "request_collaboration", propertyId: number }
+          : null;
       case "review":
         return Number.isSafeInteger(number) && number > 0 ? { kind: "review_item", itemNumber: number } : null;
       case "review_page":

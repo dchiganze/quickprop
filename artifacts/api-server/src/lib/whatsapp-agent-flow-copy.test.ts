@@ -71,11 +71,13 @@ test("a single buyer search returns matches directly but explicit requirements s
   }, { items: [pendingBuyerRequirement, pendingBuyerRequirement] }), false);
 });
 
-test("direct search shows collaboration results and an optional expand action", () => {
-  const reply = directBuyerSearchReply({
+test("direct search shows concise photo results with collaboration actions", async () => {
+  const reply = await directBuyerSearchReply({
     needsDetails: false,
     matches: [{
       listing: {
+        id: 41,
+        agentId: 31,
         reference: "QP-0041",
         title: "Avondale family home",
         price: 250_000,
@@ -85,16 +87,55 @@ test("direct search shows collaboration results and an optional expand action", 
         bedrooms: 3,
         propertyType: "house",
         listingType: "sale",
+        photos: ["https://images.example.test/qp-0041.jpg"],
+        coverImage: null,
       },
       matchPercent: 92,
     }],
+  }, 22);
+  assert.equal(reply.kind, "sequence");
+  if (reply.kind !== "sequence") return;
+  assert.equal(reply.replies.length, 1);
+  const result = reply.replies[0]!;
+  assert.equal(result.kind, "buttons");
+  if (result.kind !== "buttons") return;
+  assert.match(result.body, /QP-0041/);
+  assert.doesNotMatch(result.body, /No buyer request was saved|Expand search|Contact details remain hidden/);
+  assert.deepEqual(result.buttons.map((button) => button.title), ["Request collab", "New Search", "Main Menu"]);
+  assert.equal(result.imageUrl, "https://images.example.test/qp-0041.jpg");
+});
+
+test("direct search limits results to ten and omits self-request buttons", async () => {
+  const listing = (id: number, agentId: number) => ({
+    id,
+    agentId,
+    reference: `QP-${id}`,
+    title: "Avondale family home",
+    price: 250_000,
+    currency: "USD",
+    suburb: "Avondale",
+    city: "Harare",
+    bedrooms: 3,
+    propertyType: "house",
+    listingType: "sale",
+    photos: [],
+    coverImage: null,
   });
-  assert.equal(reply.kind, "buttons");
-  if (reply.kind !== "buttons") return;
-  assert.match(reply.body, /Here are 1 Agent Network listing/);
-  assert.match(reply.body, /QP-0041/);
-  assert.match(reply.body, /No buyer request was saved to your profile/);
-  assert.deepEqual(reply.buttons.map((button) => button.title), ["Expand search", "New search", "Main menu"]);
+  const reply = await directBuyerSearchReply({
+    needsDetails: false,
+    matches: Array.from({ length: 11 }, (_, index) => ({
+      listing: listing(index + 1, index === 0 ? 22 : 31),
+      matchPercent: 90,
+    })),
+  }, 22);
+  assert.equal(reply.kind, "sequence");
+  if (reply.kind !== "sequence") return;
+  assert.equal(reply.replies.length, 10);
+  assert.equal(reply.replies[0]?.kind, "text");
+  const finalReply = reply.replies.at(-1);
+  assert.equal(finalReply?.kind, "buttons");
+  if (finalReply?.kind !== "buttons") return;
+  assert.deepEqual(finalReply.buttons.map((button) => button.title), ["Request collab", "New Search", "Main Menu"]);
 });
 
 test("voice-note review says what was understood and what to do next", () => {
