@@ -22,7 +22,7 @@ const validPropertyResponse = JSON.stringify({
       suburb: "Highlands",
       city: "Harare",
       bedrooms: 3,
-      landSize: 1_000,
+      landSize: "1000 square meters",
     },
   }],
 });
@@ -45,6 +45,7 @@ test("retries one schema-invalid extraction with corrective guidance", async () 
 
     assert.equal(requests.length, 2);
     assert.equal(result.items[0]?.property?.price, 350_000);
+    assert.equal(result.items[0]?.property?.landSize, 1_000);
     const secondRequest = requests[1] as {
       contents: Array<{ parts: Array<{ text?: string }> }>;
     };

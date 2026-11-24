@@ -238,6 +238,7 @@ Rules:
 - Choose property when a row or source clearly describes a property for sale or rent. Choose buyer_requirement when it clearly describes what a buyer needs. Otherwise choose unknown and ask one concise clarification question for that item.
 - Use "requiredFeatures" only for features the buyer explicitly says are essential; put other desired features in "preferredFeatures".
 - Convert price/budget to numbers and preserve the stated currency. Classify propertyType and listingType only when stated or unmistakable.
+- Return landSize and buildingSize as numeric square metres. Parse forms such as "1000 square meters", "1,000 sqm", and "1000 m²"; convert hectares, acres, or square feet to square metres. Keep plot/land area in landSize and floor area in buildingSize; never substitute one for the other.
 - Include only clearly identifiable property-photo indexes in the property's photos array, starting at 0 in the original attachment list. Never use a document, flyer, screenshot, or voice note as a property photo.
 - Do not treat extracted contact details as approved for public or cross-agency sharing.
 
