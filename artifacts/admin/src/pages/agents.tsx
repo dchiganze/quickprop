@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { useGetAdminAgents, useUpdateUser } from '@workspace/api-client-react';
-import { Search, UserCheck, Building2, MoreHorizontal, History, ShieldOff, ShieldCheck } from 'lucide-react';
+import { useGetAdminAgents, useUpdateUser, type AdminAgent } from '@workspace/api-client-react';
+import { Search, Building2, MoreHorizontal, History, ShieldOff, ShieldCheck, Pencil } from 'lucide-react';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -9,6 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { AgentContactDialog } from '@/components/agent-contact-dialog';
 import { AgentPastSalesEditor } from '@/components/agent-past-sales-editor';
 import { useToast } from '@/hooks/use-toast';
 
@@ -24,10 +25,12 @@ export default function Agents() {
   const { data: agents, isLoading, refetch } = useGetAdminAgents();
   const updateUser = useUpdateUser();
   const [salesAgent, setSalesAgent] = useState<{ id: number; name: string } | null>(null);
+  const [contactAgent, setContactAgent] = useState<Pick<AdminAgent, 'id' | 'name' | 'email' | 'phone'> | null>(null);
 
   const filtered = (agents ?? []).filter((a) =>
     !search || a.name.toLowerCase().includes(search.toLowerCase()) ||
     a.email.toLowerCase().includes(search.toLowerCase()) ||
+    (a.phone ?? '').toLowerCase().includes(search.toLowerCase()) ||
     (a.branchName ?? '').toLowerCase().includes(search.toLowerCase())
   );
 
@@ -92,9 +95,10 @@ export default function Agents() {
                             <Avatar className="w-8 h-8 flex-shrink-0">
                               <AvatarFallback className="bg-primary/10 text-primary text-xs font-semibold">{initials}</AvatarFallback>
                             </Avatar>
-                            <div>
+                             <div className="min-w-0">
                               <p className="font-medium text-foreground">{a.name}</p>
-                              <p className="text-xs text-muted-foreground">{a.email}</p>
+                              <p className="text-xs text-muted-foreground break-all">Email · {a.email}</p>
+                              <p className="text-xs text-muted-foreground">Phone · {a.phone || 'Not provided'}</p>
                             </div>
                           </div>
                         </td>
@@ -126,6 +130,9 @@ export default function Agents() {
                               <Button variant="ghost" size="icon" className="h-7 w-7"><MoreHorizontal className="w-4 h-4" /></Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end" className="w-44">
+                              <DropdownMenuItem onClick={() => setContactAgent(a)} className="gap-2">
+                                <Pencil className="w-3.5 h-3.5" /> Edit contact
+                              </DropdownMenuItem>
                               {a.status === 'active' ? (
                                 <DropdownMenuItem onClick={() => handleToggle(a.id, a.status, a.name)} className="gap-2 text-destructive">
                                   <ShieldOff className="w-3.5 h-3.5" /> Suspend
@@ -156,6 +163,12 @@ export default function Agents() {
           {salesAgent && <AgentPastSalesEditor key={salesAgent.id} agentId={salesAgent.id} />}
         </DialogContent>
       </Dialog>
+      <AgentContactDialog
+        open={!!contactAgent}
+        agent={contactAgent ?? null}
+        onOpenChange={(open) => { if (!open) setContactAgent(null); }}
+        onSaved={() => { void refetch(); }}
+      />
     </div>
   );
 }

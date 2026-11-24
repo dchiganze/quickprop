@@ -25,6 +25,8 @@ export * from './adminAgencyStatus';
 export * from './adminAgencyUpdateInput';
 export * from './adminAgencyUpdateInputStatus';
 export * from './adminAgent';
+export * from './adminAgentContact';
+export * from './adminAgentContactUpdate';
 export * from './adminAgentSetupResendResult';
 export * from './adminBranchMembersInput';
 export * from './adminCoverage';

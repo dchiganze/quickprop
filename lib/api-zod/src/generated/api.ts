@@ -6221,6 +6221,31 @@ export const GetAdminAgentsResponse = zod.array(GetAdminAgentsResponseItem)
 
 
 /**
+ * @summary Update an agent's email and phone contact details
+ */
+export const UpdateAdminAgentContactParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const updateAdminAgentContactBodyEmailMax = 254;
+
+export const updateAdminAgentContactBodyPhoneMax = 40;
+
+
+
+export const UpdateAdminAgentContactBody = zod.object({
+  "email": zod.string().max(updateAdminAgentContactBodyEmailMax),
+  "phone": zod.string().max(updateAdminAgentContactBodyPhoneMax).nullable()
+})
+
+export const UpdateAdminAgentContactResponse = zod.object({
+  "id": zod.number(),
+  "email": zod.string(),
+  "phone": zod.string().nullable()
+})
+
+
+/**
  * @summary Send a fresh one-time setup link to an agent awaiting first-time setup
  */
 export const ResendAdminAgentSetupLinkParams = zod.object({

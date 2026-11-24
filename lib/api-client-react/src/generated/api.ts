@@ -34,6 +34,8 @@ import type {
   AdminAgencyMember,
   AdminAgencyUpdateInput,
   AdminAgent,
+  AdminAgentContact,
+  AdminAgentContactUpdate,
   AdminAgentSetupResendResult,
   AdminBranchMembersInput,
   AdminCoverage,
@@ -12710,6 +12712,78 @@ export function useGetAdminAgents<TData = Awaited<ReturnType<typeof getAdminAgen
 
 
 
+
+export const getUpdateAdminAgentContactUrl = (id: number,) => {
+
+
+
+
+  return `/api/admin/agents/${id}/contact`
+}
+
+/**
+ * @summary Update an agent's email and phone contact details
+ */
+export const updateAdminAgentContact = async (id: number,
+    adminAgentContactUpdate: AdminAgentContactUpdate, options?: RequestInit): Promise<AdminAgentContact> => {
+
+  return customFetch<AdminAgentContact>(getUpdateAdminAgentContactUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(adminAgentContactUpdate)
+  }
+);}
+
+
+
+
+
+export const getUpdateAdminAgentContactMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateAdminAgentContact>>, TError,{id: number;data: BodyType<AdminAgentContactUpdate>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateAdminAgentContact>>, TError,{id: number;data: BodyType<AdminAgentContactUpdate>}, TContext> => {
+
+const mutationKey = ['updateAdminAgentContact'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateAdminAgentContact>>, {id: number;data: BodyType<AdminAgentContactUpdate>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updateAdminAgentContact(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateAdminAgentContactMutationResult = NonNullable<Awaited<ReturnType<typeof updateAdminAgentContact>>>
+    export type UpdateAdminAgentContactMutationBody = BodyType<AdminAgentContactUpdate>
+    export type UpdateAdminAgentContactMutationError = ErrorType<void>
+
+    /**
+ * @summary Update an agent's email and phone contact details
+ */
+export const useUpdateAdminAgentContact = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateAdminAgentContact>>, TError,{id: number;data: BodyType<AdminAgentContactUpdate>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updateAdminAgentContact>>,
+        TError,
+        {id: number;data: BodyType<AdminAgentContactUpdate>},
+        TContext
+      > => {
+      return useMutation(getUpdateAdminAgentContactMutationOptions(options));
+    }
 
 export const getResendAdminAgentSetupLinkUrl = (id: number,) => {
 

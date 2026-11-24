@@ -16,6 +16,7 @@ import {
   ExternalLink,
   GitBranch,
   Mail,
+  Pencil,
   MapPin,
   Phone,
   Search,
@@ -27,6 +28,7 @@ import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useToast } from '@/hooks/use-toast';
+import { AgentContactDialog } from '@/components/agent-contact-dialog';
 
 type Props = { params: { id?: string } };
 type Tab = 'listings' | 'agents' | 'leads';
@@ -83,6 +85,7 @@ export default function AgencyDetail({ params }: Props) {
   const [listingFilter, setListingFilter] = useState<ListingFilter>(initialListingFilter);
   const [search, setSearch] = useState('');
   const [branchSelection, setBranchSelection] = useState('');
+  const [contactAgent, setContactAgent] = useState<AdminAgent | null>(null);
 
   const agency = useMemo(
     () => validId ? agenciesQuery.data?.agencies.find((item) => item.id === agencyId) : undefined,
@@ -319,11 +322,17 @@ export default function AgencyDetail({ params }: Props) {
         ) : (
           <>
               {tab === 'listings' && <ListingsTable items={filteredListings} branchNames={branchNames} agentBranchNames={agentBranchNames} filter={listingFilter} />}
-            {tab === 'agents' && <AgentsTable items={filteredAgents} />}
+            {tab === 'agents' && <AgentsTable items={filteredAgents} onEditContact={setContactAgent} />}
             {tab === 'leads' && <LeadsTable items={filteredLeads} agentNames={agentNames} listings={listings} />}
           </>
         )}
       </section>
+      <AgentContactDialog
+        open={!!contactAgent}
+        agent={contactAgent}
+        onOpenChange={(open) => { if (!open) setContactAgent(null); }}
+        onSaved={() => { void agentsQuery.refetch(); }}
+      />
     </main>
   );
 }
@@ -388,21 +397,22 @@ function ListingsTable({ items, branchNames, agentBranchNames, filter }: {
   </div>;
 }
 
-function AgentsTable({ items }: { items: AdminAgent[] }) {
+function AgentsTable({ items, onEditContact }: { items: AdminAgent[]; onEditContact: (agent: AdminAgent) => void }) {
   return <div className="overflow-x-auto">
-    <table className="w-full min-w-[760px] text-sm">
+    <table className="w-full min-w-[820px] text-sm">
       <thead><tr className="border-b bg-muted/25 text-left text-xs text-muted-foreground">
-        <th className="px-4 py-3 font-medium">Agent</th><th className="px-4 py-3 font-medium">Branch</th><th className="px-4 py-3 font-medium">Role</th><th className="px-4 py-3 font-medium">Listings</th><th className="px-4 py-3 font-medium">Open leads</th><th className="px-4 py-3 font-medium">Status</th>
+        <th className="px-4 py-3 font-medium">Agent</th><th className="px-4 py-3 font-medium">Branch</th><th className="px-4 py-3 font-medium">Role</th><th className="px-4 py-3 font-medium">Listings</th><th className="px-4 py-3 font-medium">Open leads</th><th className="px-4 py-3 font-medium">Status</th><th className="px-4 py-3 font-medium">Contact</th>
       </tr></thead>
       <tbody>
-        {items.length === 0 ? <EmptyRows colSpan={6} title="No agents assigned" detail="Agency team members assigned to its branches will appear here." testId="empty-agency-agents" /> : items.map((agent) => (
+        {items.length === 0 ? <EmptyRows colSpan={7} title="No agents assigned" detail="Agency team members assigned to its branches will appear here." testId="empty-agency-agents" /> : items.map((agent) => (
           <tr key={agent.id} className="border-b last:border-0 hover:bg-muted/20" data-testid={`row-agency-agent-${agent.id}`}>
-            <td className="px-4 py-3"><div className="flex items-center gap-3"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-xs font-semibold text-accent-foreground">{agent.name.split(/\s+/).map((part) => part[0]).slice(0, 2).join('').toUpperCase()}</span><span className="min-w-0"><span className="block truncate font-medium">{agent.name}</span><span className="block truncate text-xs text-muted-foreground">{agent.email || agent.phone || 'No contact details'}</span></span></div></td>
+            <td className="px-4 py-3"><div className="flex items-center gap-3"><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-xs font-semibold text-accent-foreground">{agent.name.split(/\s+/).map((part) => part[0]).slice(0, 2).join('').toUpperCase()}</span><span className="min-w-0"><span className="block truncate font-medium">{agent.name}</span><span className="block max-w-64 truncate text-xs text-muted-foreground">Email · {agent.email || 'Not provided'}</span><span className="block text-xs text-muted-foreground">Phone · {agent.phone || 'Not provided'}</span></span></div></td>
             <td className="px-4 py-3 text-xs text-muted-foreground">{agent.branchName}</td>
             <td className="px-4 py-3 text-xs capitalize text-muted-foreground">{agent.role.replaceAll('_', ' ')}</td>
             <td className="px-4 py-3 text-xs tabular-nums">{agent.activeListings} active <span className="text-muted-foreground">/ {agent.totalListings} total</span></td>
             <td className="px-4 py-3 font-mono text-xs tabular-nums">{agent.openLeads}</td>
             <td className="px-4 py-3"><Status value={agent.status} /></td>
+            <td className="px-4 py-3"><Button size="sm" variant="outline" className="gap-1.5" onClick={() => onEditContact(agent)} data-testid={`button-edit-agent-contact-${agent.id}`}><Pencil className="h-3.5 w-3.5" /> Edit</Button></td>
           </tr>
         ))}
       </tbody>

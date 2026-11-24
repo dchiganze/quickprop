@@ -2714,6 +2714,27 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/AdminAgent" }
+  /admin/agents/{id}/contact:
+    patch:
+      operationId: updateAdminAgentContact
+      tags: [admin-portal]
+      summary: Update an agent's email and phone contact details
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdminAgentContactUpdate" }
+      responses:
+        "200":
+          description: Contact details updated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AdminAgentContact" }
+        "400": { description: Invalid contact details }
+        "404": { description: Agent not found }
+        "409": { description: Email or phone is already in use }
   /admin/agents/{id}/setup-link:
     parameters:
       - { name: id, in: path, required: true, schema: { type: integer } }
@@ -5484,6 +5505,19 @@ components:
         totalListings: { type: integer }
         totalLeads: { type: integer }
         openLeads: { type: integer }
+    AdminAgentContactUpdate:
+      type: object
+      required: [email, phone]
+      properties:
+        email: { type: string, maxLength: 254 }
+        phone: { type: ["string", "null"], maxLength: 40 }
+    AdminAgentContact:
+      type: object
+      required: [id, email, phone]
+      properties:
+        id: { type: integer }
+        email: { type: string }
+        phone: { type: ["string", "null"] }
     AdminAgenciesResponse:
       type: object
       required: [agencies, unassignedBranches]

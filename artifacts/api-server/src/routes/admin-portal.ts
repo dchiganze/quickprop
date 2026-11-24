@@ -35,6 +35,8 @@ import {
   SetAdminMyBranchResponse,
   CreateAdminAgencyAgentBody,
   CreateAdminAgencyAgentResponse,
+  UpdateAdminAgentContactBody,
+  UpdateAdminAgentContactResponse,
   ResendAdminAgentSetupLinkResponse,
 } from "@workspace/api-zod";
 import { jsonify, logAudit, parseId } from "../lib/helpers";
@@ -410,6 +412,87 @@ router.get("/admin/agents", adminOnly, async (_req, res): Promise<void> => {
   });
 
   res.json(jsonify(result));
+});
+
+router.patch("/admin/agents/:id/contact", adminOnly, async (req, res): Promise<void> => {
+  const id = parseId(req);
+  const parsed = UpdateAdminAgentContactBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.message });
+    return;
+  }
+
+  const email = parsed.data.email.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    res.status(400).json({ error: "Enter a valid email address." });
+    return;
+  }
+  const rawPhone = parsed.data.phone?.trim() ?? "";
+  const phone = rawPhone ? normalizePhoneNumber(rawPhone) : null;
+  if (rawPhone && !phone) {
+    res.status(400).json({ error: "Enter a valid phone number, including the country code." });
+    return;
+  }
+
+  const [agent] = await db.select({
+    id: usersTable.id,
+    name: usersTable.name,
+    role: usersTable.role,
+    status: usersTable.status,
+  }).from(usersTable).where(eq(usersTable.id, id)).limit(1);
+  if (!agent || !["agent", "senior_agent", "principal"].includes(agent.role) || agent.status === "deleted") {
+    res.status(404).json({ error: "Agent account not found." });
+    return;
+  }
+
+  const [emailOwner] = await db.select({ id: usersTable.id }).from(usersTable)
+    .where(and(sql`lower(${usersTable.email}) = ${email}`, sql`${usersTable.id} <> ${id}`))
+    .limit(1);
+  if (emailOwner) {
+    res.status(409).json({ error: "That email is already linked to another account." });
+    return;
+  }
+
+  if (phone) {
+    const phoneLoginUsers = await db.select({
+      id: usersTable.id,
+      phone: usersTable.phone,
+    }).from(usersTable).where(and(
+      inArray(usersTable.status, ["active", "invited"]),
+      inArray(usersTable.role, ["agent", "senior_agent", "principal", "admin"]),
+      sql`${usersTable.id} <> ${id}`,
+    ));
+    if (phoneLoginUsers.some((user) => phoneDigits(user.phone) === phoneDigits(phone))) {
+      res.status(409).json({ error: "That phone number is already linked to another sign-in account." });
+      return;
+    }
+  }
+
+  let updated: { id: number; email: string; phone: string | null } | undefined;
+  try {
+    [updated] = await db.update(usersTable)
+      .set({ email, phone })
+      .where(eq(usersTable.id, id))
+      .returning({ id: usersTable.id, email: usersTable.email, phone: usersTable.phone });
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "23505") {
+      res.status(409).json({ error: "That email is already linked to another account." });
+      return;
+    }
+    throw error;
+  }
+
+  if (!updated) {
+    res.status(404).json({ error: "Agent account not found." });
+    return;
+  }
+  const actor = await currentUser(req);
+  try {
+    await logAudit("edited", "user", id, `Updated contact details for agent ${agent.name}`, actor?.id, actor?.name);
+  } catch (error) {
+    req.log.error({ err: error, agentId: id }, "Agent contact update audit logging failed");
+  }
+  res.json(UpdateAdminAgentContactResponse.parse(jsonify(updated)));
 });
 
 router.get("/admin/me/branch", adminOnly, async (req, res): Promise<void> => {

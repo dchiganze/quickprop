@@ -2952,6 +2952,23 @@ export interface AdminAgent {
   openLeads: number;
 }
 
+export interface AdminAgentContactUpdate {
+  /** @maxLength 254 */
+  email: string;
+  /**
+     * @maxLength 40
+     * @nullable
+     */
+  phone: string | null;
+}
+
+export interface AdminAgentContact {
+  id: number;
+  email: string;
+  /** @nullable */
+  phone: string | null;
+}
+
 export type AdminAgencyStatus = typeof AdminAgencyStatus[keyof typeof AdminAgencyStatus];
 
 
