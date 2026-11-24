@@ -18,6 +18,7 @@ import {
   findActiveNetworkAgentByWhatsAppPhone,
   searchAgentNetworkListingsForAgent,
 } from "../routes/agent-network";
+import { collaborationRequestUpdateRole } from "./collaboration-request-permissions";
 import { isPublicProperty, syncPropertyToProduction } from "./publication-sync";
 import { getPrivateObjectDownloadUrl, storePrivateUploadForAgent } from "../routes/storage";
 import { extractAgentNetworkSubmission } from "./agent-network-extraction";
@@ -994,8 +995,57 @@ async function applyListingEdit(agent: NetworkAgent, submissionId: number): Prom
   ]);
 }
 
+async function recentAgentNetworkMatches(agentId: number, limit = 4) {
+  return db.select({
+    reference: propertiesTable.reference,
+    title: propertiesTable.title,
+    propertyType: agentNetworkRequirementsTable.propertyType,
+    areas: agentNetworkRequirementsTable.areas,
+    bedroomsMin: agentNetworkRequirementsTable.bedroomsMin,
+    matchPercent: agentNetworkMatchesTable.matchPercent,
+    status: agentNetworkMatchesTable.status,
+    listingAgentId: agentNetworkMatchesTable.listingAgentId,
+  }).from(agentNetworkMatchesTable)
+    .innerJoin(propertiesTable, eq(propertiesTable.id, agentNetworkMatchesTable.propertyId))
+    .innerJoin(agentNetworkRequirementsTable, eq(agentNetworkRequirementsTable.id, agentNetworkMatchesTable.requirementId))
+    .where(or(
+      eq(agentNetworkMatchesTable.listingAgentId, agentId),
+      eq(agentNetworkMatchesTable.buyerAgentId, agentId),
+    ))
+    .orderBy(desc(agentNetworkMatchesTable.updatedAt))
+    .limit(limit);
+}
+
+function matchSummaryLines(matches: Awaited<ReturnType<typeof recentAgentNetworkMatches>>, agentId: number): string[] {
+  return matches.length
+    ? matches.map((match) => {
+      const subject = match.listingAgentId === agentId
+        ? `${match.reference} — ${match.title}`
+        : [
+          match.propertyType || "Buyer need",
+          match.areas.length ? `in ${match.areas.slice(0, 3).join(", ")}` : "",
+          match.bedroomsMin ? `${match.bedroomsMin}+ beds` : "",
+        ].filter(Boolean).join(" · ");
+      return `• ${subject} · ${match.matchPercent}% match · ${match.status}`.slice(0, 100);
+    })
+    : ["No Agent Network matches yet."];
+}
+
+async function networkMatchesReply(agent: NetworkAgent): Promise<WhatsAppBotReply> {
+  const matches = await recentAgentNetworkMatches(agent.id);
+  return buttonsReply(
+    `Your latest Agent Network matches\n\n${matchSummaryLines(matches, agent.id).join("\n")}\n\nContact details are not shown here.`,
+    [
+      { id: "qp:network", title: "Requests/Matches" },
+      { id: "qp:manage", title: "Edit/Remove" },
+      { id: "qp:menu", title: "Main menu" },
+    ],
+  );
+}
+
 async function requestsAndMatchesReply(agent: NetworkAgent): Promise<WhatsAppBotReply> {
   const requests = await db.select({
+    id: collaborationMatchRequestsTable.id,
     reference: propertiesTable.reference,
     title: propertiesTable.title,
     requesterId: collaborationMatchRequestsTable.requesterId,
@@ -1009,54 +1059,135 @@ async function requestsAndMatchesReply(agent: NetworkAgent): Promise<WhatsAppBot
       eq(collaborationMatchRequestsTable.propertyOwnerId, agent.id),
     ))
     .orderBy(desc(collaborationMatchRequestsTable.createdAt))
-    .limit(4);
+    .limit(8);
 
-  const matches = await db.select({
+  const rows = requests.map((request) => {
+    const direction = request.requesterId === agent.id ? "Sent" : "Received";
+    const cancelHint = request.requesterId === agent.id && request.status === "pending" ? " · tap to cancel" : "";
+    return {
+      id: `qp:collab_request:${request.id}`,
+      title: request.reference.slice(0, 24),
+      description: `${direction} · ${request.status}${cancelHint} · ${request.title}`.slice(0, 72),
+    };
+  });
+  rows.push({
+    id: "qp:network_matches",
+    title: "Agent Network matches",
+    description: "View your latest matches",
+  });
+  rows.push({
+    id: "qp:menu",
+    title: "Main menu",
+    description: "Return to QuickProp options",
+  });
+
+  return {
+    kind: "list",
+    body: [
+      "Your latest collaboration requests and matches.",
+      requests.length
+        ? "Select a request to review it. You can cancel a request you sent while it is pending."
+        : "No collaboration requests yet.",
+      "Contact details are not shown here.",
+    ].join("\n\n"),
+    buttonText: "View requests",
+    sections: [{ title: "Recent requests", rows }],
+  };
+}
+
+async function collaborationRequestReply(agent: NetworkAgent, requestId: number): Promise<WhatsAppBotReply> {
+  const [request] = await db.select({
+    id: collaborationMatchRequestsTable.id,
     reference: propertiesTable.reference,
     title: propertiesTable.title,
-    propertyType: agentNetworkRequirementsTable.propertyType,
-    areas: agentNetworkRequirementsTable.areas,
-    bedroomsMin: agentNetworkRequirementsTable.bedroomsMin,
-    matchPercent: agentNetworkMatchesTable.matchPercent,
-    status: agentNetworkMatchesTable.status,
-    listingAgentId: agentNetworkMatchesTable.listingAgentId,
-  }).from(agentNetworkMatchesTable)
-    .innerJoin(propertiesTable, eq(propertiesTable.id, agentNetworkMatchesTable.propertyId))
-    .innerJoin(agentNetworkRequirementsTable, eq(agentNetworkRequirementsTable.id, agentNetworkMatchesTable.requirementId))
-    .where(or(
-      eq(agentNetworkMatchesTable.listingAgentId, agent.id),
-      eq(agentNetworkMatchesTable.buyerAgentId, agent.id),
+    requesterId: collaborationMatchRequestsTable.requesterId,
+    ownerId: collaborationMatchRequestsTable.propertyOwnerId,
+    status: collaborationMatchRequestsTable.status,
+  }).from(collaborationMatchRequestsTable)
+    .innerJoin(propertiesTable, eq(propertiesTable.id, collaborationMatchRequestsTable.propertyId))
+    .where(and(
+      eq(collaborationMatchRequestsTable.id, requestId),
+      or(
+        eq(collaborationMatchRequestsTable.requesterId, agent.id),
+        eq(collaborationMatchRequestsTable.propertyOwnerId, agent.id),
+      ),
     ))
-    .orderBy(desc(agentNetworkMatchesTable.updatedAt))
-    .limit(4);
+    .limit(1);
+  if (!request) return menuReply("I couldn’t find that request on your agent profile.");
 
-  const requestLines = requests.length
-    ? requests.map((request) => {
-      const direction = request.requesterId === agent.id ? "Sent" : "Received";
-      return `• ${direction} · ${request.reference} — ${request.title} · ${request.status}`.slice(0, 100);
-    })
-    : ["No collaboration requests yet."];
-  const matchLines = matches.length
-    ? matches.map((match) => {
-      const subject = match.listingAgentId === agent.id
-        ? `${match.reference} — ${match.title}`
-        : [
-          match.propertyType || "Buyer need",
-          match.areas.length ? `in ${match.areas.slice(0, 3).join(", ")}` : "",
-          match.bedroomsMin ? `${match.bedroomsMin}+ beds` : "",
-        ].filter(Boolean).join(" · ");
-      return `• ${subject} · ${match.matchPercent}% match · ${match.status}`.slice(0, 100);
-    })
-    : ["No Agent Network matches yet."];
-
+  const sent = request.requesterId === agent.id;
+  const canCancel = request.status === "pending" && collaborationRequestUpdateRole({
+    userId: agent.id,
+    requesterId: request.requesterId,
+    propertyOwnerId: request.ownerId,
+    nextStatus: "cancelled",
+  }) === "requester";
   return buttonsReply(
-    `Your latest requests and matches\n\nCollaboration requests:\n${requestLines.join("\n")}\n\nAgent Network matches:\n${matchLines.join("\n")}\n\nContact details are not shown here.`,
+    `${sent ? "You sent" : "You received"} a collaboration request for ${request.reference} — ${request.title}.\nStatus: ${request.status}.${canCancel ? " You can cancel it while it is pending." : ""}`,
     [
-      { id: "qp:manage", title: "Edit/Remove" },
-      { id: "qp:add", title: "Add Listings" },
+      ...(canCancel ? [{ id: `qp:collab_cancel:${request.id}`, title: "Cancel request" }] : []),
+      { id: "qp:network", title: "Back to requests" },
       { id: "qp:menu", title: "Main menu" },
     ],
   );
+}
+
+async function cancelCollaborationRequest(agent: NetworkAgent, requestId: number): Promise<WhatsAppBotReply> {
+  const result = await db.transaction(async (tx) => {
+    const [request] = await tx.select({
+      id: collaborationMatchRequestsTable.id,
+      reference: propertiesTable.reference,
+      requesterId: collaborationMatchRequestsTable.requesterId,
+      ownerId: collaborationMatchRequestsTable.propertyOwnerId,
+      status: collaborationMatchRequestsTable.status,
+    }).from(collaborationMatchRequestsTable)
+      .innerJoin(propertiesTable, eq(propertiesTable.id, collaborationMatchRequestsTable.propertyId))
+      .where(and(
+        eq(collaborationMatchRequestsTable.id, requestId),
+        eq(collaborationMatchRequestsTable.requesterId, agent.id),
+        eq(collaborationMatchRequestsTable.status, "pending"),
+      ))
+      .for("update")
+      .limit(1);
+    if (!request || request.status !== "pending" || collaborationRequestUpdateRole({
+      userId: agent.id,
+      requesterId: request.requesterId,
+      propertyOwnerId: request.ownerId,
+      nextStatus: "cancelled",
+    }) !== "requester") return null;
+    const [updated] = await tx.update(collaborationMatchRequestsTable).set({
+      status: "cancelled",
+      respondedAt: new Date(),
+      updatedAt: new Date(),
+    }).where(and(
+      eq(collaborationMatchRequestsTable.id, request.id),
+      eq(collaborationMatchRequestsTable.requesterId, agent.id),
+      eq(collaborationMatchRequestsTable.status, "pending"),
+    )).returning({ id: collaborationMatchRequestsTable.id });
+    return updated ? request : null;
+  });
+  if (!result) {
+    return buttonsReply(
+      "That request is no longer pending, or it wasn’t sent from your agent profile. No change was made.",
+      [
+        { id: "qp:network", title: "Requests/Matches" },
+        { id: "qp:menu", title: "Main menu" },
+      ],
+    );
+  }
+  await logAudit(
+    "cancelled",
+    "collaboration_request",
+    requestId,
+    `Cancelled outgoing collaboration request for ${result.reference} via WhatsApp`,
+    agent.id,
+    agent.name,
+  );
+  return buttonsReply(`Your collaboration request for ${result.reference} was cancelled. You can send a new request from the listing.`, [
+    { id: "qp:network", title: "Requests/Matches" },
+    { id: "qp:search_again", title: "New Search" },
+    { id: "qp:menu", title: "Main menu" },
+  ]);
 }
 
 function listingDetailsBody(listing: NonNullable<Awaited<ReturnType<typeof getAgentListing>>>): string {
@@ -1157,6 +1288,9 @@ async function handleCommand(agent: NetworkAgent, command: WhatsAppCommand): Pro
   if (command.kind === "add_listing") return addListingReply();
   if (command.kind === "manage_listings") return manageListingsReply();
   if (command.kind === "view_requests_matches") return requestsAndMatchesReply(agent);
+  if (command.kind === "view_network_matches") return networkMatchesReply(agent);
+  if (command.kind === "collaboration_request") return collaborationRequestReply(agent, command.requestId);
+  if (command.kind === "cancel_collaboration_request") return cancelCollaborationRequest(agent, command.requestId);
   if (command.kind === "edit_listing") return listingSelectionReply(agent.id, command.page, "edit");
   if (command.kind === "edit_select") return startListingEdit(agent, command.listingId);
   if (command.kind === "edit_apply") return applyListingEdit(agent, command.submissionId);

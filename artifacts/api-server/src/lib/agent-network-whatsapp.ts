@@ -45,6 +45,9 @@ export type WhatsAppCommand =
   | { kind: "add_listing" }
   | { kind: "manage_listings" }
   | { kind: "view_requests_matches" }
+  | { kind: "view_network_matches" }
+  | { kind: "collaboration_request"; requestId: number }
+  | { kind: "cancel_collaboration_request"; requestId: number }
   | { kind: "edit_listing"; page: number }
   | { kind: "edit_select"; listingId: number }
   | { kind: "edit_apply"; submissionId: number }
@@ -196,7 +199,7 @@ export function parseWhatsAppCommand(text: string): WhatsAppCommand | null {
       }
     }
   }
-  const action = /^qp:(menu|add|manage|network|edit_list|edit_page|edit_select|edit_apply|edit_cancel|view|remove|view_page|remove_page|view_select|remove_select|remove_confirm|review|review_page|review_more|edit|cancel_pending|confirm_private|confirm_share|expand_search|search_again|request_collab)(?::(\d+))?$/i.exec(value);
+  const action = /^qp:(menu|add|manage|network|network_matches|collab_request|collab_cancel|edit_list|edit_page|edit_select|edit_apply|edit_cancel|view|remove|view_page|remove_page|view_select|remove_select|remove_confirm|review|review_page|review_more|edit|cancel_pending|confirm_private|confirm_share|expand_search|search_again|request_collab)(?::(\d+))?$/i.exec(value);
   if (action) {
     const number = Number(action[2] ?? 1);
     switch (action[1]!.toLowerCase()) {
@@ -208,6 +211,12 @@ export function parseWhatsAppCommand(text: string): WhatsAppCommand | null {
         return { kind: "manage_listings" };
       case "network":
         return { kind: "view_requests_matches" };
+      case "network_matches":
+        return { kind: "view_network_matches" };
+      case "collab_request":
+        return Number.isSafeInteger(number) && number > 0 ? { kind: "collaboration_request", requestId: number } : null;
+      case "collab_cancel":
+        return Number.isSafeInteger(number) && number > 0 ? { kind: "cancel_collaboration_request", requestId: number } : null;
       case "edit_list":
         return { kind: "edit_listing", page: Math.max(1, Math.min(100, number)) };
       case "edit_page":
