@@ -21,7 +21,7 @@ const router: IRouter = Router();
 const CLAIM_RECOVERY_MS = 5 * 60 * 1000;
 const PROCESSING_FAILURE_REPLY: WhatsAppBotReply = {
   kind: "buttons",
-  body: "I received your message, but couldn’t finish processing it. Nothing was saved or shared. Please try again with clearer text or resend the file. If it happens again, send HELP.",
+  body: "I couldn’t process your message into a listing or buyer request. No listing or buyer request was created or shared. Please resend it or tap Add listing to try again. If it happens again, send HELP.",
   buttons: [
     { id: "qp:add", title: "Add listing" },
     { id: "qp:view", title: "View listings" },
@@ -144,7 +144,7 @@ function safeErrorDetails(error: unknown): {
     }
     if (schemaIssues === undefined && Array.isArray(current.schemaIssues)) {
       schemaIssues = current.schemaIssues
-        .filter((issue): issue is string => typeof issue === "string" && /^[a-z0-9_.$:-]{1,120}$/.test(issue))
+        .filter((issue): issue is string => typeof issue === "string" && /^[A-Za-z0-9_.$:-]{1,120}$/.test(issue))
         .slice(0, 12);
     }
     if (current.cause === undefined) break;

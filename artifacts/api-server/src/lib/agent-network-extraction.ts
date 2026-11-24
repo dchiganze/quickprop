@@ -127,10 +127,13 @@ async function pdfText(bytes: Buffer): Promise<string> {
   return typeof result.text === "string" ? result.text.slice(0, 30_000).trim() : "";
 }
 
-export async function extractAgentNetworkSubmission(input: {
+async function extractAgentNetworkSubmissionAttempt(
+  input: {
   message: string;
   files: AgentNetworkInputFile[];
-}) {
+  },
+  retryGuidance = "",
+) {
   const textParts: string[] = [];
   const inlineParts: Array<{ inlineData: { data: string; mimeType: string } }> = [];
   for (const file of input.files) {
@@ -238,7 +241,7 @@ Rules:
 - Include only clearly identifiable property-photo indexes in the property's photos array, starting at 0 in the original attachment list. Never use a document, flyer, screenshot, or voice note as a property photo.
 - Do not treat extracted contact details as approved for public or cross-agency sharing.
 
-${userText}`,
+      ${userText}${retryGuidance ? `\n\nRetry guidance: ${retryGuidance}` : ""}`,
             },
           ],
         }],
@@ -301,4 +304,41 @@ ${userText}`,
   return {
     items: parsed.data.items.map((item) => ({ ...item, reviewStatus: "needs_review" as const })),
   };
+}
+
+const RETRYABLE_FORMAT_FAILURES = new Set([
+  "invalid_model_json",
+  "invalid_model_schema",
+  "missing_property_data",
+  "missing_requirement_data",
+]);
+
+export async function extractAgentNetworkSubmission(input: {
+  message: string;
+  files: AgentNetworkInputFile[];
+}) {
+  try {
+    return await extractAgentNetworkSubmissionAttempt(input);
+  } catch (firstError) {
+    if (!(firstError instanceof AgentNetworkExtractionError)
+      || !RETRYABLE_FORMAT_FAILURES.has(firstError.diagnosticCode)) {
+      throw firstError;
+    }
+
+    const retryGuidance = firstError.diagnosticCode === "invalid_model_schema"
+      ? `The previous response failed the required schema. Correct these validation issues and return the complete JSON object: ${(firstError.schemaIssues ?? []).join(", ") || "response shape mismatch"}.`
+      : `The previous response could not be parsed as reviewable JSON (${firstError.diagnosticCode}). Return one complete JSON object matching the requested structure, with no markdown or extra text.`;
+    try {
+      return await extractAgentNetworkSubmissionAttempt(input, retryGuidance);
+    } catch (secondError) {
+      if (!(secondError instanceof AgentNetworkExtractionError)) throw secondError;
+      throw new AgentNetworkExtractionError(
+        secondError.diagnosticCode,
+        secondError.message,
+        { cause: secondError },
+        (firstError.attempts ?? 0) + (secondError.attempts ?? 0),
+        secondError.schemaIssues ?? firstError.schemaIssues,
+      );
+    }
+  }
 }
