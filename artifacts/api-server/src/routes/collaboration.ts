@@ -22,6 +22,7 @@ import {
 import { jsonify, parseId } from "../lib/helpers";
 import { logger } from "../lib/logger";
 import { sendUserPushNotification } from "../lib/housekeeping-delivery";
+import { collaborationRequestUpdateRole } from "../lib/collaboration-request-permissions";
 import { currentUser } from "./auth";
 
 const router: IRouter = Router();
@@ -316,12 +317,22 @@ router.patch("/collaboration/requests/:id", async (req, res): Promise<void> => {
     res.status(404).json({ error: "Collaboration request not found." });
     return;
   }
-  if (!user || existing.propertyOwnerId !== user.id) {
-    res.status(403).json({ error: "Only the property owner can update this request." });
+  if (!user) {
+    res.status(403).json({ error: "Sign in to update this collaboration request." });
     return;
   }
   if (existing.status !== "pending") {
     res.status(409).json({ error: "Only pending collaboration requests can be updated." });
+    return;
+  }
+  const updateRole = collaborationRequestUpdateRole({
+    userId: user.id,
+    requesterId: existing.requesterId,
+    propertyOwnerId: existing.propertyOwnerId,
+    nextStatus: parsed.data.status,
+  });
+  if (!updateRole) {
+    res.status(403).json({ error: "Only the property owner can respond; the requester can only cancel their own request." });
     return;
   }
   const transition = await db.transaction(async tx => {
@@ -329,7 +340,9 @@ router.patch("/collaboration/requests/:id", async (req, res): Promise<void> => {
       .set({ status: parsed.data.status, respondedAt: new Date(), updatedAt: new Date() })
       .where(and(
         eq(collaborationMatchRequestsTable.id, id),
-        eq(collaborationMatchRequestsTable.propertyOwnerId, user.id),
+        updateRole === "requester"
+          ? eq(collaborationMatchRequestsTable.requesterId, user.id)
+          : eq(collaborationMatchRequestsTable.propertyOwnerId, user.id),
         eq(collaborationMatchRequestsTable.status, "pending"),
       )).returning();
     if (!updated) return { changed: false, pushNotification: null };

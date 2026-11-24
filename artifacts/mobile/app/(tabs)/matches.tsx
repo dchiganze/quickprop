@@ -45,6 +45,7 @@ export default function MatchesScreen() {
   const [loading, setLoading] = useState(true);
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [requestingId, setRequestingId] = useState<number | null>(null);
+  const [updatingRequestId, setUpdatingRequestId] = useState<number | null>(null);
 
   useEffect(() => {
     setListings([]);
@@ -94,7 +95,11 @@ export default function MatchesScreen() {
   }, [load, search]));
 
   const outgoingByProperty = useMemo(
-    () => new Map(outgoing.map(request => [request.propertyId, request])),
+    () => new Map(
+      outgoing
+        .filter(request => request.status === 'pending' || request.status === 'approved')
+        .map(request => [request.propertyId, request]),
+    ),
     [outgoing],
   );
 
@@ -125,6 +130,31 @@ export default function MatchesScreen() {
     } catch (error) {
       Alert.alert('Could not update request', error instanceof Error ? error.message : 'Please try again.');
     }
+  };
+
+  const cancelOutgoingRequest = async (request: CollaborationRequest) => {
+    setUpdatingRequestId(request.id);
+    try {
+      const updated = await updateCollaborationRequest(request.id, 'cancelled');
+      setOutgoing(current => current.map(item => item.id === updated.id ? updated : item));
+      Alert.alert('Request cancelled', 'You can now send a new collaboration request for this listing.');
+    } catch (error) {
+      Alert.alert('Could not cancel request', error instanceof Error ? error.message : 'Please try again.');
+    } finally {
+      setUpdatingRequestId(null);
+    }
+  };
+
+  const confirmCancelOutgoingRequest = (request: CollaborationRequest) => {
+    const reference = request.property?.reference || `listing ${request.propertyId}`;
+    Alert.alert(
+      'Cancel collaboration request?',
+      `This will withdraw your request for ${reference}. You can send a new one afterward.`,
+      [
+        { text: 'Keep request', style: 'cancel' },
+        { text: 'Cancel request', style: 'destructive', onPress: () => { void cancelOutgoingRequest(request); } },
+      ],
+    );
   };
 
   const openAgentWhatsApp = async (request: CollaborationRequest, contact: 'owner' | 'requester') => {
@@ -235,6 +265,19 @@ export default function MatchesScreen() {
                 <Text style={styles.acceptText}>Accept</Text>
               </TouchableOpacity>
             </View>
+          ) : item.status === 'pending' ? (
+            <View style={styles.responseRow}>
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={`Cancel collaboration request for ${property?.reference || 'this listing'}`}
+                testID={`cancel-collaboration-request-${item.id}`}
+                style={[styles.declineButton, { borderColor: colors.border, opacity: updatingRequestId === item.id ? 0.5 : 1 }]}
+                onPress={() => confirmCancelOutgoingRequest(item)}
+                disabled={updatingRequestId === item.id}
+              >
+                <Text style={[styles.declineText, { color: colors.foreground }]}>Cancel request</Text>
+              </TouchableOpacity>
+            </View>
           ) : approved ? (
             <View>
             {!!phone && <Text style={{ color: colors.foreground, marginBottom: 6 }} selectable>{contact || 'Agent'} · {phone}</Text>}
@@ -256,7 +299,7 @@ export default function MatchesScreen() {
             </View>
           ) : (
             <View style={[styles.ownPill, { backgroundColor: colors.muted }]}>
-              <Text style={[styles.ownPillText, { color: colors.mutedForeground }]}>{item.status === 'pending' ? 'Awaiting a response' : `Request ${item.status}`}</Text>
+              <Text style={[styles.ownPillText, { color: colors.mutedForeground }]}>{`Request ${item.status}`}</Text>
             </View>
           )}
         </View>
