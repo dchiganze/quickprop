@@ -21,6 +21,12 @@ Single buyer searches from text, voice notes, or one-item attachments should ret
 
 **How to apply:** Search only open-to-collaboration listings from other active agents, show the results in the reply, and let the agent send revised criteria if they want to broaden the search.
 
+For WhatsApp discovery, use the shared property's `collaborationEnabled` value from Office/mobile “Open to collaboration”; do not require `networkEnabled`, which is a separate Agent Network opt-in. Include the sender's own eligible listing in direct search results.
+
+**Why:** A live listing had `collaboration_enabled=true` but `network_enabled=false`, so the bot's old filter omitted a valid property.
+
+**How to apply:** Query the same shared properties table used by Office and mobile, filtered by collaboration opt-in and active availability. Do not create a second sync flag or manual toggle for the bot.
+
 To subscribe the production app to a WABA, use Graph API Explorer with `POST /{WABA_ID}/subscribed_apps`. The numeric QuickProp ID in Business Settings → Messaging accounts is the WABA ID; a successful response is `{"success":true}`. The webhook's `messages` field must also be subscribed.
 
 **Why:** Meta's `subscribed_apps` edge is an action; GET is not the way to create the subscription, and the `selected_asset_id` in a Business Settings URL may not be the WABA ID.

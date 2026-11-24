@@ -167,10 +167,23 @@ function activeListingCondition() {
   );
 }
 
+function activeWhatsAppCollaborationListingCondition() {
+  return and(
+    eq(propertiesTable.collaborationEnabled, true),
+    eq(propertiesTable.availabilityStatus, "available"),
+    inArray(propertiesTable.status, ["draft", "internal_only", "public", "private_listing"]),
+  );
+}
+
 async function createNetworkMatchesForRequirement(
   requirement: typeof agentNetworkRequirementsTable.$inferSelect,
+  collaborationEnabledOnly = false,
 ) {
-  const candidates = await db.select().from(propertiesTable).where(activeListingCondition());
+  const candidates = await db.select().from(propertiesTable).where(
+    collaborationEnabledOnly
+      ? activeWhatsAppCollaborationListingCondition()
+      : activeListingCondition(),
+  );
   const activeAgents = await activeNetworkAgentIds(candidates.map((property) => property.agentId ?? 0));
   const properties = candidates.filter((property) => property.agentId != null && activeAgents.has(property.agentId));
   const scored = matchNetworkListings(networkRequirement(requirement), properties.map(networkListing));
@@ -233,12 +246,12 @@ export async function searchAgentNetworkListingsForAgent(
   );
   if (!hasSearchCriteria) return { needsDetails: true as const, matches: [] };
 
-  const candidates = await db.select().from(propertiesTable).where(activeListingCondition());
+  const candidates = await db.select().from(propertiesTable).where(activeWhatsAppCollaborationListingCondition());
   const activeAgents = await activeNetworkAgentIds(candidates.map((property) => property.agentId ?? 0));
   const requestedAreas = requirement.areas.map((area) => area.trim().toLowerCase());
   const requestedCurrency = textValue(input.currency, 3)?.toUpperCase();
   const properties = candidates.filter((property) => {
-    if (!property.agentId || property.agentId === agentId || !activeAgents.has(property.agentId)) return false;
+    if (!property.agentId || !activeAgents.has(property.agentId)) return false;
     if (requestedCurrency && property.currency.toUpperCase() !== requestedCurrency) return false;
     if (requestedAreas.length && !requestedAreas.some((area) => (
       property.suburb.trim().toLowerCase() === area || property.city.trim().toLowerCase() === area
@@ -517,7 +530,10 @@ export async function confirmAgentNetworkSubmissionForAgent(
     "requirement" in result &&
     result.requirement
   ) {
-    result.matches = await createNetworkMatchesForRequirement(result.requirement);
+    result.matches = await createNetworkMatchesForRequirement(
+      result.requirement,
+      result.submission.sourceChannel === "whatsapp",
+    );
   }
   await logAudit(
     "agent_network_submission_confirmed",
