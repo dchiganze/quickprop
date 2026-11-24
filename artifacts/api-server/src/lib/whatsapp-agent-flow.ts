@@ -45,10 +45,10 @@ import {
 const MAX_EXTRACTIONS_PER_HOUR = 12;
 const PAGE_SIZE = 8;
 const LISTING_PAGE_SIZE = 8;
-const MAIN_MENU_ROWS = [
+const MAIN_MENU_BUTTONS = [
   { id: "qp:add", title: "Add Listings" },
   { id: "qp:manage", title: "Edit/Remove Listings" },
-  { id: "qp:network", title: "View Requests/Matches" },
+  { id: "qp:network", title: "Requests and Matches" },
 ];
 
 type NetworkAgent = NonNullable<Awaited<ReturnType<typeof findActiveNetworkAgentByWhatsAppPhone>>>;
@@ -58,12 +58,7 @@ function buttonsReply(body: string, buttons: Array<{ id: string; title: string }
 }
 
 function menuReply(body: string): WhatsAppBotReply {
-  return {
-    kind: "list",
-    body,
-    buttonText: "Choose option",
-    sections: [{ title: "QuickProp menu", rows: MAIN_MENU_ROWS }],
-  };
+  return buttonsReply(body, MAIN_MENU_BUTTONS);
 }
 
 function mainMenuReply(agent: NetworkAgent): WhatsAppBotReply {
@@ -90,7 +85,7 @@ function addListingReply(): WhatsAppBotReply {
     "Send listing details as text, a photo, PDF, spreadsheet, or voice note. I’ll tell you what I understood and show a review. Nothing is saved or shared until you choose an action. You can also type a property search or buyer request.",
     [
       { id: "qp:manage", title: "Manage listings" },
-      { id: "qp:network", title: "Requests/Matches" },
+      { id: "qp:network", title: "Requests and Matches" },
       { id: "qp:menu", title: "Main menu" },
     ],
   );
@@ -990,7 +985,7 @@ async function applyListingEdit(agent: NetworkAgent, submissionId: number): Prom
   await logAudit("edited", "property", result.updated.id, `Updated ${result.updated.reference} via WhatsApp`, agent.id, agent.name);
   return buttonsReply(`Updated ${result.updated.reference}.${syncWarning}`, [
     { id: "qp:manage", title: "Edit/Remove" },
-    { id: "qp:network", title: "Requests/Matches" },
+    { id: "qp:network", title: "Requests and Matches" },
     { id: "qp:menu", title: "Main menu" },
   ]);
 }
@@ -1036,7 +1031,7 @@ async function networkMatchesReply(agent: NetworkAgent): Promise<WhatsAppBotRepl
   return buttonsReply(
     `Your latest Agent Network matches\n\n${matchSummaryLines(matches, agent.id).join("\n")}\n\nContact details are not shown here.`,
     [
-      { id: "qp:network", title: "Requests/Matches" },
+      { id: "qp:network", title: "Requests and Matches" },
       { id: "qp:manage", title: "Edit/Remove" },
       { id: "qp:menu", title: "Main menu" },
     ],
@@ -1170,7 +1165,7 @@ async function cancelCollaborationRequest(agent: NetworkAgent, requestId: number
     return buttonsReply(
       "That request is no longer pending, or it wasn’t sent from your agent profile. No change was made.",
       [
-        { id: "qp:network", title: "Requests/Matches" },
+        { id: "qp:network", title: "Requests and Matches" },
         { id: "qp:menu", title: "Main menu" },
       ],
     );
@@ -1184,7 +1179,7 @@ async function cancelCollaborationRequest(agent: NetworkAgent, requestId: number
     agent.name,
   );
   return buttonsReply(`Your collaboration request for ${result.reference} was cancelled. You can send a new request from the listing.`, [
-    { id: "qp:network", title: "Requests/Matches" },
+    { id: "qp:network", title: "Requests and Matches" },
     { id: "qp:search_again", title: "New Search" },
     { id: "qp:menu", title: "Main menu" },
   ]);

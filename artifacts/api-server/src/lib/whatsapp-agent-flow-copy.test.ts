@@ -10,28 +10,27 @@ import {
   reviewItemReply,
 } from "./whatsapp-agent-flow";
 
-test("greeting shows the three requested QuickProp choices as a list", () => {
+test("greeting shows the three requested QuickProp choices as direct buttons", () => {
   const reply = greetingMenuReply("Douglas");
-  assert.equal(reply.kind, "list");
-  if (reply.kind !== "list") return;
-  assert.equal(reply.buttonText, "Choose option");
+  assert.equal(reply.kind, "buttons");
+  if (reply.kind !== "buttons") return;
   assert.match(reply.body, /Hi Douglas, Welcome to QuickProp/);
-  assert.deepEqual(reply.sections[0]!.rows.map((row) => row.title), [
+  assert.deepEqual(reply.buttons.map((button) => button.title), [
     "Add Listings",
     "Edit/Remove Listings",
-    "View Requests/Matches",
+    "Requests and Matches",
   ]);
-  assert.ok(reply.sections[0]!.rows.every((row) => row.title.length <= 24));
+  assert.ok(reply.buttons.every((button) => button.title.length <= 20));
   const payload = buildWhatsAppMessagePayload("263771234567", reply);
   const interactive = payload.interactive as {
     type: string;
-    action: { button: string; sections: Array<{ rows: Array<{ title: string }> }> };
+    action: { buttons: Array<{ reply: { title: string } }> };
   };
-  assert.equal(interactive.type, "list");
-  assert.deepEqual(interactive.action.sections[0]!.rows.map((row) => row.title), [
+  assert.equal(interactive.type, "button");
+  assert.deepEqual(interactive.action.buttons.map((button) => button.reply.title), [
     "Add Listings",
     "Edit/Remove Listings",
-    "View Requests/Matches",
+    "Requests and Matches",
   ]);
 });
 
