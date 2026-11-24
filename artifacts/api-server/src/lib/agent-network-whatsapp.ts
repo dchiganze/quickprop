@@ -43,6 +43,13 @@ export type WhatsAppBotResponse =
 export type WhatsAppCommand =
   | { kind: "help" }
   | { kind: "add_listing" }
+  | { kind: "manage_listings" }
+  | { kind: "view_requests_matches" }
+  | { kind: "edit_listing"; page: number }
+  | { kind: "edit_select"; listingId: number }
+  | { kind: "edit_apply"; submissionId: number }
+  | { kind: "edit_cancel"; submissionId: number }
+  | { kind: "update_listing"; assignments: Array<{ field: string; value: string }> }
   | { kind: "view_listings"; page: number }
   | { kind: "remove_listing"; page: number }
   | { kind: "view_listing"; listingId: number }
@@ -189,7 +196,7 @@ export function parseWhatsAppCommand(text: string): WhatsAppCommand | null {
       }
     }
   }
-  const action = /^qp:(menu|add|view|remove|view_page|remove_page|view_select|remove_select|remove_confirm|review|review_page|review_more|edit|cancel_pending|confirm_private|confirm_share|expand_search|search_again|request_collab)(?::(\d+))?$/i.exec(value);
+  const action = /^qp:(menu|add|manage|network|edit_list|edit_page|edit_select|edit_apply|edit_cancel|view|remove|view_page|remove_page|view_select|remove_select|remove_confirm|review|review_page|review_more|edit|cancel_pending|confirm_private|confirm_share|expand_search|search_again|request_collab)(?::(\d+))?$/i.exec(value);
   if (action) {
     const number = Number(action[2] ?? 1);
     switch (action[1]!.toLowerCase()) {
@@ -197,6 +204,20 @@ export function parseWhatsAppCommand(text: string): WhatsAppCommand | null {
         return { kind: "help" };
       case "add":
         return { kind: "add_listing" };
+      case "manage":
+        return { kind: "manage_listings" };
+      case "network":
+        return { kind: "view_requests_matches" };
+      case "edit_list":
+        return { kind: "edit_listing", page: Math.max(1, Math.min(100, number)) };
+      case "edit_page":
+        return { kind: "edit_listing", page: Math.max(1, Math.min(100, number)) };
+      case "edit_select":
+        return Number.isSafeInteger(number) && number > 0 ? { kind: "edit_select", listingId: number } : null;
+      case "edit_apply":
+        return Number.isSafeInteger(number) && number > 0 ? { kind: "edit_apply", submissionId: number } : null;
+      case "edit_cancel":
+        return Number.isSafeInteger(number) && number > 0 ? { kind: "edit_cancel", submissionId: number } : null;
       case "view":
         return { kind: "view_listings", page: 1 };
       case "remove":
@@ -273,6 +294,12 @@ export function parseWhatsAppCommand(text: string): WhatsAppCommand | null {
       itemNumber: Number(update[1]),
       assignments,
     };
+  }
+  const listingUpdate = /^update\s+(.+)$/i.exec(value);
+  if (listingUpdate) {
+    const assignments = parseAssignments(listingUpdate[1]!);
+    if (!assignments.length) return null;
+    return { kind: "update_listing", assignments };
   }
   return null;
 }

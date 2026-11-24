@@ -1,12 +1,39 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentNetworkExtraction } from "@workspace/db";
+import { buildWhatsAppMessagePayload } from "./whatsapp-agent-media";
 import {
   directBuyerSearchReply,
+  greetingMenuReply,
   isDirectBuyerSearch,
   previewReply,
   reviewItemReply,
 } from "./whatsapp-agent-flow";
+
+test("greeting shows the three requested QuickProp choices as a list", () => {
+  const reply = greetingMenuReply("Douglas");
+  assert.equal(reply.kind, "list");
+  if (reply.kind !== "list") return;
+  assert.equal(reply.buttonText, "Choose option");
+  assert.match(reply.body, /Hi Douglas, Welcome to QuickProp/);
+  assert.deepEqual(reply.sections[0]!.rows.map((row) => row.title), [
+    "Add Listings",
+    "Edit/Remove Listings",
+    "View Requests/Matches",
+  ]);
+  assert.ok(reply.sections[0]!.rows.every((row) => row.title.length <= 24));
+  const payload = buildWhatsAppMessagePayload("263771234567", reply);
+  const interactive = payload.interactive as {
+    type: string;
+    action: { button: string; sections: Array<{ rows: Array<{ title: string }> }> };
+  };
+  assert.equal(interactive.type, "list");
+  assert.deepEqual(interactive.action.sections[0]!.rows.map((row) => row.title), [
+    "Add Listings",
+    "Edit/Remove Listings",
+    "View Requests/Matches",
+  ]);
+});
 
 const pendingListing: AgentNetworkExtraction["items"][number] = {
   intent: "property",
