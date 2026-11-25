@@ -673,3 +673,17 @@ mtime_ms = 1795086918430
 storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:cf900b3f-04ce-456b-888c-760ecb412036/08168a60-dbda-4888-a8a1-326c2e371517/cf04146d-df17-4406-87ce-8d04e137d609"
 storage_version_token = "1795086929874434"
 content_type = "image/png"
+
+[[outputs]]
+id = "cwlgS9REiAUb3OJI5jjm9"
+uri = "file://attached_assets/quickprop-expo-qr.png"
+type = "image"
+title = "QuickProp Agent Expo Go QR"
+description = "Scan this QR code in Expo Go to open the restarted QuickProp Agent tunnel."
+logical_id = "5b37aa69-d371-4de8-b4c1-f393c68c56bf"
+content_hash = "sha256:7e3153cdf80a57eec4f20caee4b6c27cfce351f82dd00b2bc7a90ea63a72c9f8"
+size = 1437
+mtime_ms = 1795592839056
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:cf900b3f-04ce-456b-888c-760ecb412036/5b37aa69-d371-4de8-b4c1-f393c68c56bf/e4f13e19-e307-4285-aca0-ddf113a6515e"
+storage_version_token = "1795592845970137"
+content_type = "image/png"
