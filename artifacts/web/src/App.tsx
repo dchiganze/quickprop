@@ -46,6 +46,7 @@ function Router() {
       <Route path="/privacy" component={Privacy} />
       <Route path="/terms" component={Terms} />
       <Route path="/2fa" component={SmsConsent} />
+      <Route path="/:id" component={AgentProfile} />
       <Route component={NotFound} />
     </Switch>
   );

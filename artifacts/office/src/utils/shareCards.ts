@@ -248,13 +248,20 @@ export function buildCatalogueShareCaption(
   return lines.join('\n');
 }
 
-export function buildCatalogueWhatsAppCaption(agentName?: string): string {
-  const agentSlug = agentName
-    ?.normalize('NFKD')
+export function agentProfileSlug(agentName: string, agencyName?: string): string {
+  const slugPart = (value: string) => value
+    .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
-    .replace(/[^a-z0-9]/g, '')
-    || 'agent';
+    .replace(/[^a-z0-9]/g, '');
+  const nameSlug = slugPart(agentName);
+  const agencyCode = agencyName?.trim().split(/\s+/)[0] ?? '';
+  const agencySuffix = /^[A-Z]{2,5}$/.test(agencyCode) ? slugPart(agencyCode) : '';
+  return `${nameSlug}${agencySuffix}`;
+}
+
+export function buildCatalogueWhatsAppCaption(agentName?: string, agencyName?: string): string {
+  const agentSlug = agentName ? agentProfileSlug(agentName, agencyName) : 'agent';
   return `Click this link to keep up to date with all my listings www.quickprop.co.zw/${agentSlug}`;
 }
 

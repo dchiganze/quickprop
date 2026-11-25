@@ -1,12 +1,12 @@
 import { Property } from '@/types';
 import { catalogueShareLinks, propertyShareLinks } from './shareLinks';
 
-export function buildPropertyFlyerCaption(agentId?: string): string {
-  return buildCatalogueWhatsAppCaption(agentId);
+export function buildPropertyFlyerCaption(agentId?: string, agentName?: string, agencyName?: string): string {
+  return buildCatalogueWhatsAppCaption(agentId, agentName, agencyName);
 }
 
-export function buildCatalogueWhatsAppCaption(agentId?: string): string {
-  const catalogueUrl = catalogueShareLinks(agentId).webUrl;
+export function buildCatalogueWhatsAppCaption(agentId?: string, agentName?: string, agencyName?: string): string {
+  const catalogueUrl = catalogueShareLinks(agentId, agentName, agencyName).webUrl;
   return `Click here to view my entire catalogue on ${catalogueUrl}`;
 }
 
@@ -111,8 +111,9 @@ export function buildCatalogueShareMessage(
   mode: CatalogueMode,
   agentName: string | undefined,
   agentId: string | undefined,
+  agencyName?: string,
 ): string {
-  const links = catalogueShareLinks(mode === 'agent' ? agentId : undefined);
+  const links = catalogueShareLinks(mode === 'agent' ? agentId : undefined, agentName, agencyName);
   const lines = [
     'QuickProp — Property Brochure',
     'Your trusted Harare estate agency',

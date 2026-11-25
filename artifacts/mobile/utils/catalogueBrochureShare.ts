@@ -8,6 +8,8 @@ export async function shareCatalogueBrochureHtml(
   html: string,
   agentId?: string,
   beforeShare?: BeforeShare,
+  agentName?: string,
+  agencyName?: string,
 ): Promise<void> {
   const Print = await import('expo-print');
   const printHtml = getBrochurePrintHtml(html, Platform.OS);
@@ -17,5 +19,5 @@ export async function shareCatalogueBrochureHtml(
   });
 
   await beforeShare?.();
-  await shareCataloguePdfWithCaption(uri, agentId);
+  await shareCataloguePdfWithCaption(uri, agentId, agentName, agencyName);
 }

@@ -1,4 +1,4 @@
-import { useGetPublicAgent, getGetPublicAgentQueryKey } from "@workspace/api-client-react";
+import { useGetPublicAgent, getGetPublicAgentQueryKey, useListPublicAgents, getListPublicAgentsQueryKey } from "@workspace/api-client-react";
 import { Link, useParams } from "wouter";
 import { ArrowLeft, BadgeCheck, Mail, MessageSquare, Phone, Quote, ShieldCheck } from "lucide-react";
 import { Layout } from "@/components/layout";
@@ -39,13 +39,41 @@ function formatSaleDate(soldAt?: string | null) {
 
 export default function AgentProfile() {
   const params = useParams();
-  const id = Number(params.id || 0);
+  const requestedProfile = params.id || "";
+  const numericId = /^\d+$/.test(requestedProfile) ? Number(requestedProfile) : 0;
+  const agentDirectory = useListPublicAgents({
+    query: {
+      enabled: !numericId,
+      queryKey: getListPublicAgentsQueryKey(),
+      staleTime: 60_000,
+    },
+  });
+  const slugPart = (value: string) => value
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+  const matchingAgents = numericId ? [] : (agentDirectory.data ?? []).filter((candidate) => {
+    const name = slugPart(candidate.name);
+    const agencyCode = candidate.agencyName?.trim().split(/\s+/)[0] ?? "";
+    const suffix = /^[A-Z]{2,5}$/.test(agencyCode) ? slugPart(agencyCode) : "";
+    const requestedSlug = requestedProfile.toLowerCase();
+    return `${name}${suffix}` === requestedSlug || name === requestedSlug;
+  });
+  const activeMatches = matchingAgents.filter((candidate) => candidate.activeListings > 0);
+  const matchedAgent = matchingAgents.length === 1
+    ? matchingAgents[0]
+    : activeMatches.length === 1
+      ? activeMatches[0]
+      : undefined;
+  const id = numericId || matchedAgent?.id || 0;
   const profileQuery = useGetPublicAgent(id, {
     query: { enabled: Boolean(id), queryKey: getGetPublicAgentQueryKey(id), staleTime: 60_000, refetchOnMount: "always" },
   });
   const data = profileQuery.data;
+  const isResolvingSlug = !numericId && agentDirectory.isLoading;
 
-  if (profileQuery.isLoading) {
+  if (profileQuery.isLoading || isResolvingSlug) {
     return <Layout><ProfileSkeleton /></Layout>;
   }
 

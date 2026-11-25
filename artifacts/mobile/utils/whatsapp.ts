@@ -158,8 +158,10 @@ export async function shareCatalogueToWhatsApp(
 export async function shareCataloguePdfWithCaption(
   pdfUri: string,
   agentId?: string,
+  agentName?: string,
+  agencyName?: string,
 ): Promise<{ caption: string }> {
-  const caption = buildCatalogueWhatsAppCaption(agentId);
+  const caption = buildCatalogueWhatsAppCaption(agentId, agentName, agencyName);
   await Clipboard.setStringAsync(caption).catch(() => {});
 
   if (Platform.OS === 'web') {

@@ -17,6 +17,7 @@ import {
   buildCatalogueWhatsAppCaption,
   buildCatalogueShareCaption,
   createCatalogueShareCard,
+  agentProfileSlug,
   openShareWindow,
   openSocialShareLink,
   shareCardWithCaption,
@@ -65,7 +66,7 @@ export function QuickShareDialog() {
   const socialBaseUrl = QUICKPROP_PUBLIC_ORIGIN;
   const catalogUrl =
     mode === 'agent' && user?.id
-      ? `${socialBaseUrl}/agents/${user.id}`
+      ? `${socialBaseUrl}/${agentProfileSlug(user.name, agencySettings?.agencyName)}`
       : `${socialBaseUrl}/`;
   const catalogPreviewUrl =
     mode === 'agent' && user?.id
@@ -80,7 +81,7 @@ export function QuickShareDialog() {
   const forRent = publicProps.filter(p => p.listingType === 'rent');
 
   const shareToWhatsApp = useCallback(async () => {
-    const caption = buildCatalogueWhatsAppCaption(user?.name);
+    const caption = buildCatalogueWhatsAppCaption(user?.name, agencySettings?.agencyName);
     const blob = await createCatalogueShareCard(publicProps, mode, user?.name, agencyColors.primaryColor, agencyColors.secondaryColor);
     const result = await shareCardWithCaption(
       blob,

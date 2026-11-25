@@ -202,7 +202,7 @@ export function ShareHubSheet({ visible, onClose }: Props) {
         agents,
         { ...agencyBranding, logoUrl: preparedMedia.logoUrl },
       );
-      await shareCatalogueBrochureHtml(html, user?.id, beforeNativeShare);
+      await shareCatalogueBrochureHtml(html, user?.id, beforeNativeShare, user?.name, agencyName);
       handleClose();
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : 'Could not generate brochure. Please try again.';
@@ -239,7 +239,7 @@ export function ShareHubSheet({ visible, onClose }: Props) {
           ?? Promise.reject(new Error('Unable to prepare the property image.')),
         {
           beforeNativeShare,
-          caption: buildCatalogueWhatsAppCaption(user?.id),
+          caption: buildCatalogueWhatsAppCaption(user?.id, user?.name, agencyName),
         },
       );
       handleClose();

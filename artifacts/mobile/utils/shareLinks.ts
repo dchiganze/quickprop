@@ -1,24 +1,24 @@
 import { Property } from '@/types';
 
-/**
- * Public QuickProp site used when the recipient does not have QuickProp Agent.
- * EXPO_PUBLIC_DOMAIN is injected per deployment; the production domain is the
- * same one configured in the mobile app's support and marketing URLs.
- */
-const PRODUCTION_DOMAIN = 'www.quickprop.melios.co.zw';
+/** Public links shared with clients always use QuickProp's branded website. */
+export const QUICKPROP_WEB_URL = 'https://www.quickprop.co.zw';
 const SHARE_PREVIEW_VERSION = '2';
-const configuredDomain = process.env.EXPO_PUBLIC_DOMAIN?.replace(/^https?:\/\//, '').replace(/\/+$/, '');
-const configuredHost = configuredDomain?.split('/')[0].toLowerCase();
-const isDevelopmentDomain = Boolean(
-  configuredHost && (
-    configuredHost === 'localhost' ||
-    configuredHost === '127.0.0.1' ||
-    configuredHost === '0.0.0.0' ||
-    configuredHost.endsWith('.replit.dev')
-  ),
-);
-export const QUICKPROP_WEB_URL = `https://${configuredHost && !isDevelopmentDomain ? configuredDomain : PRODUCTION_DOMAIN}`;
 export const QUICKPROP_AGENT_SCHEME = 'quickpropagent';
+
+function slugPart(value: string): string {
+  return value
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+}
+
+export function agentCatalogueSlug(agentName: string, agencyName?: string): string {
+  const name = slugPart(agentName);
+  const agencyCode = agencyName?.trim().split(/\s+/)[0] ?? '';
+  const agencySuffix = /^[A-Z]{2,5}$/.test(agencyCode) ? slugPart(agencyCode) : '';
+  return `${name}${agencySuffix}`;
+}
 
 function query(params: Record<string, string | undefined>): string {
   return Object.entries(params)
@@ -65,8 +65,12 @@ export async function ensurePublicSharePreview(previewUrl: string): Promise<void
   }
 }
 
-export function catalogueShareLinks(agentId?: string) {
-  const cataloguePath = agentId ? `/agents/${encodeURIComponent(agentId)}` : '';
+export function catalogueShareLinks(agentId?: string, agentName?: string, agencyName?: string) {
+  const cataloguePath = agentId
+    ? agentName
+      ? `/${encodeURIComponent(agentCatalogueSlug(agentName, agencyName))}`
+      : `/agents/${encodeURIComponent(agentId)}`
+    : '';
   const appQuery = query({ catalogue: agentId ? 'agent' : 'company', agentId });
   return {
     appUrl: `${QUICKPROP_AGENT_SCHEME}://invite?${appQuery}`,

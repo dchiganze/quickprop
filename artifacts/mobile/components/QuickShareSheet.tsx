@@ -13,6 +13,7 @@ import { catalogueShareLinks, getFacebookShareUrl } from '@/utils/shareLinks';
 import { buildCatalogueShareMessage, buildCatalogueWhatsAppCaption, formatSharePrice } from '@/utils/shareContent';
 import { shareCatalogueToSocial, shareCatalogueToWhatsApp } from '@/utils/whatsapp';
 import { ShareCatalogueCard, ShareCatalogueCardHandle } from '@/components/ShareCatalogueCard';
+import { getGetAgencyPropertiesQueryKey, useGetAgencyProperties } from '@workspace/api-client-react';
 
 type CatalogMode = 'agent' | 'company';
 
@@ -29,6 +30,15 @@ export function QuickShareSheet({ visible, onClose }: QuickShareSheetProps) {
   const colors = useColors();
   const { properties } = useData();
   const { user } = useAuth();
+  const agencyQuery = useGetAgencyProperties({
+    query: {
+      enabled: visible && Boolean(user?.id),
+      queryKey: getGetAgencyPropertiesQueryKey(),
+      staleTime: 60_000,
+    },
+  });
+  const agencyName = agencyQuery.data?.agencyName?.trim()
+    || (user?.agency && user.agency !== 'QuickProp' ? user.agency : undefined);
   const [mode, setMode] = useState<CatalogMode>('agent');
   const [sharing, setSharing] = useState(false);
   const catalogueCardRef = useRef<ShareCatalogueCardHandle>(null);
@@ -41,14 +51,18 @@ export function QuickShareSheet({ visible, onClose }: QuickShareSheetProps) {
   const forRent = activeProps.filter(p => p.type === 'rent');
   const suburbs = [...new Set(activeProps.map(p => p.suburb))].slice(0, 3);
 
-  const catalogLinks = catalogueShareLinks(mode === 'agent' ? user?.id : undefined);
+  const catalogLinks = catalogueShareLinks(mode === 'agent' ? user?.id : undefined, user?.name, agencyName);
   const catalogUrl = catalogLinks.webUrl;
 
   const handleWhatsApp = useCallback(async () => {
     setSharing(true);
     try {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-       const text = buildCatalogueWhatsAppCaption(mode === 'agent' ? user?.id : undefined);
+       const text = buildCatalogueWhatsAppCaption(
+         mode === 'agent' ? user?.id : undefined,
+         mode === 'agent' ? user?.name : undefined,
+         mode === 'agent' ? agencyName : undefined,
+       );
        await shareCatalogueToWhatsApp(
          text,
          () => catalogueCardRef.current?.capture()
@@ -60,13 +74,19 @@ export function QuickShareSheet({ visible, onClose }: QuickShareSheetProps) {
     } finally {
       setSharing(false);
     }
-  }, [activeProps, mode, user?.name, catalogLinks.appUrl, catalogUrl, onClose]);
+  }, [activeProps, mode, user?.id, user?.name, agencyName, catalogLinks.appUrl, catalogUrl, onClose]);
 
   const handleFacebook = useCallback(async () => {
     setSharing(true);
     try {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-      const text = buildCatalogueShareMessage(activeProps, mode, user?.name, mode === 'agent' ? user?.id : undefined);
+      const text = buildCatalogueShareMessage(
+        activeProps,
+        mode,
+        user?.name,
+        mode === 'agent' ? user?.id : undefined,
+        agencyName,
+      );
       await shareCatalogueToSocial(
         text,
         () => catalogueCardRef.current?.capture()
@@ -81,13 +101,19 @@ export function QuickShareSheet({ visible, onClose }: QuickShareSheetProps) {
     } finally {
       setSharing(false);
     }
-  }, [catalogUrl, onClose]);
+  }, [activeProps, mode, user?.id, user?.name, agencyName, catalogLinks.previewUrl, onClose]);
 
   const handleInstagram = useCallback(async () => {
     setSharing(true);
     try {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-      const text = buildCatalogueShareMessage(activeProps, mode, user?.name, mode === 'agent' ? user?.id : undefined);
+      const text = buildCatalogueShareMessage(
+        activeProps,
+        mode,
+        user?.name,
+        mode === 'agent' ? user?.id : undefined,
+        agencyName,
+      );
       await shareCatalogueToSocial(
         text,
         () => catalogueCardRef.current?.capture()
@@ -103,13 +129,19 @@ export function QuickShareSheet({ visible, onClose }: QuickShareSheetProps) {
     } finally {
       setSharing(false);
     }
-  }, [activeProps, mode, user?.name, catalogLinks.appUrl, catalogUrl, onClose]);
+  }, [activeProps, mode, user?.id, user?.name, agencyName, catalogLinks.appUrl, catalogUrl, onClose]);
 
   const handleLinkedIn = useCallback(async () => {
     setSharing(true);
     try {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-      const text = buildCatalogueShareMessage(activeProps, mode, user?.name, mode === 'agent' ? user?.id : undefined);
+      const text = buildCatalogueShareMessage(
+        activeProps,
+        mode,
+        user?.name,
+        mode === 'agent' ? user?.id : undefined,
+        agencyName,
+      );
       await shareCatalogueToSocial(
         text,
         () => catalogueCardRef.current?.capture()
@@ -125,13 +157,19 @@ export function QuickShareSheet({ visible, onClose }: QuickShareSheetProps) {
     } finally {
       setSharing(false);
     }
-  }, [activeProps, mode, user?.name, onClose]);
+  }, [activeProps, mode, user?.id, user?.name, agencyName, onClose]);
 
   const handleNativeShare = useCallback(async () => {
     setSharing(true);
     try {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      const text = buildCatalogueShareMessage(activeProps, mode, user?.name, mode === 'agent' ? user?.id : undefined);
+      const text = buildCatalogueShareMessage(
+        activeProps,
+        mode,
+        user?.name,
+        mode === 'agent' ? user?.id : undefined,
+        agencyName,
+      );
       await shareCatalogueToSocial(
         text,
         () => catalogueCardRef.current?.capture()
@@ -168,6 +206,7 @@ export function QuickShareSheet({ visible, onClose }: QuickShareSheetProps) {
               mode={mode}
               agentName={user?.name}
               agentId={user?.id}
+              agencyName={agencyName}
             />
           </View>
           {/* Handle */}
