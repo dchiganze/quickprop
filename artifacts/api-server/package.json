@@ -25,11 +25,11 @@
     "drizzle-orm": "catalog:",
     "express": "^5.3.0",
     "jimp-compact": "0.16.1-2",
-    "mammoth": "^1.12.1",
+    "mammoth": "^1.13.0",
     "pdf-parse": "^1.1.1",
     "pino": "^9.14.0",
     "pino-http": "^10.5.0",
-    "xlsx": "^0.18.5",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "zod": "catalog:"
   },
   "devDependencies": {
