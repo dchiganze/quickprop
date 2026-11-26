@@ -18,6 +18,17 @@ export function buildFlyerMessageSharePayload(
   };
 }
 
+export function buildImageOnlySharePayload(imageUri: string, dialogTitle: string) {
+  return {
+    uri: imageUri,
+    options: {
+      dialogTitle,
+      mimeType: 'image/jpeg' as const,
+      UTI: 'public.jpeg' as const,
+    },
+  };
+}
+
 /** All property social posts receive the same flyer image, without text. */
 export async function runPropertyFlyerShare(
   actions: {
@@ -35,6 +46,21 @@ export async function runPropertyFlyerShare(
   }
   await actions.beforeNativeShare?.();
   await actions.shareNative(imageUri);
+}
+
+/** iOS social extensions work more reliably with the flyer file alone. */
+export async function runGenericPropertyFlyerNativeShare(
+  platform: string,
+  actions: {
+    shareImageOnly: () => Promise<unknown>;
+    shareWithCaption: () => Promise<unknown>;
+  },
+): Promise<void> {
+  if (platform === 'ios') {
+    await actions.shareImageOnly();
+    return;
+  }
+  await actions.shareWithCaption();
 }
 
 /** Wait for the real iOS Modal.onDismiss event, not a guessed animation delay. */

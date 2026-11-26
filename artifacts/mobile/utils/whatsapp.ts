@@ -6,8 +6,10 @@ import { Property } from '@/types';
 import { shareProperty } from '@workspace/api-client-react';
 import {
   buildFlyerMessageSharePayload,
+  buildImageOnlySharePayload,
   isShareCancellation,
   prepareShareImage,
+  runGenericPropertyFlyerNativeShare,
   runNativeSocialShare,
   runPropertyFlyerShare,
 } from '@/utils/socialShareFlow';
@@ -22,11 +24,8 @@ async function shareImageWithSystemSheet(uri: string, dialogTitle: string): Prom
   if (!await Sharing.isAvailableAsync()) {
     throw new Error('Image sharing is unavailable on this device.');
   }
-  await Sharing.shareAsync(uri, {
-    dialogTitle,
-    mimeType: 'image/jpeg',
-    UTI: 'public.jpeg',
-  });
+  const payload = buildImageOnlySharePayload(uri, dialogTitle);
+  await Sharing.shareAsync(payload.uri, payload.options);
 }
 
 /**
@@ -483,32 +482,27 @@ export async function sharePropertyGeneric(
     return;
   }
 
-  if (Platform.OS === 'ios' && !includeCaption) {
-    if (!await Sharing.isAvailableAsync()) throw new Error('Image sharing is unavailable on this device.');
-    await Sharing.shareAsync(cardUri, { dialogTitle, mimeType: 'image/jpeg', UTI: 'public.jpeg' });
-    return;
-  }
+  await runGenericPropertyFlyerNativeShare(Platform.OS, {
+    shareImageOnly: () => shareImageWithSystemSheet(cardUri, dialogTitle),
+    shareWithCaption: async () => {
+      try {
+        const { default: NativeShare } = await import('react-native-share');
+        await NativeShare.open({
+          url: cardUri,
+          type: 'image/jpeg',
+          title: `${property.referenceNumber} — ${property.suburb}`,
+          failOnCancel: false,
+          useInternalStorage: true,
+          ...(includeCaption ? { message: caption } : {}),
+        });
+        return;
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message.toLowerCase() : '';
+        if (message.includes('cancel') || message.includes('dismiss')) return;
+        if (!await Sharing.isAvailableAsync()) throw error;
+      }
 
-  try {
-    const { default: NativeShare } = await import('react-native-share');
-    await NativeShare.open({
-      url: cardUri,
-      type: 'image/jpeg',
-      title: `${property.referenceNumber} — ${property.suburb}`,
-      failOnCancel: false,
-      useInternalStorage: true,
-      ...(includeCaption ? { message: caption } : {}),
-    });
-    return;
-  } catch (error: unknown) {
-    const message = error instanceof Error ? error.message.toLowerCase() : '';
-    if (message.includes('cancel') || message.includes('dismiss')) return;
-    if (!(await Sharing.isAvailableAsync())) throw error;
-  }
-
-  await Sharing.shareAsync(cardUri, {
-    dialogTitle,
-    mimeType: 'image/jpeg',
-    UTI: 'public.jpeg',
+      await shareImageWithSystemSheet(cardUri, dialogTitle);
+    },
   });
 }
