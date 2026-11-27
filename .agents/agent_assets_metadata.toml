@@ -594,14 +594,14 @@ content_type = "image/png"
 id = "Rt3-hYWpEVyDnYQbXTQFn"
 uri = "file://generated-artifacts/quickprop-expo-go-qr.png"
 type = "image"
-title = "Current QuickProp Expo Go QR"
-description = "Scan with Expo Go. This tunnel QR is temporary and may change after a workflow restart."
+title = "Fresh QuickProp Expo Go QR"
+description = "Scans into the currently running Expo tunnel. This QR is temporary and will expire if the tunnel session restarts."
 logical_id = "3feb80db-27b1-4750-8610-c356fe2285a3"
-content_hash = "sha256:1a0ac1ed7d0a76553e6b380b54e5aea5fc12b4105525fa007555ba5cd67658c2"
-size = 730
-mtime_ms = 1794922151688
-storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:cf900b3f-04ce-456b-888c-760ecb412036/3feb80db-27b1-4750-8610-c356fe2285a3/7d1e1b34-31fe-414e-b6cf-d0c482e7c3f2"
-storage_version_token = "1794922160254772"
+content_hash = "sha256:0169c07be1b8d5bcfec9be30aa248c894c22f38a61b912840e9ee1588c04cbc7"
+size = 767
+mtime_ms = 1795759146864
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:cf900b3f-04ce-456b-888c-760ecb412036/3feb80db-27b1-4750-8610-c356fe2285a3/d0f89ef8-0c6b-4ac2-a32c-4ba2140e7689"
+storage_version_token = "1795759161868426"
 content_type = "image/png"
 
 [[outputs]]
