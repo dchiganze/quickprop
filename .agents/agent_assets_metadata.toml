@@ -701,3 +701,17 @@ mtime_ms = 1795852465649
 storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:cf900b3f-04ce-456b-888c-760ecb412036/b61545b7-7785-4029-bf70-aa3bde79d7f2/982a66ab-c103-40e9-b716-ee46bf99fd48"
 storage_version_token = "1795852474754836"
 content_type = "image/png"
+
+[[outputs]]
+id = "KcjxqegyNHvJ7O0H8cJNT"
+uri = "file://artifacts/mobile/.expo/expo-go-qr.png"
+type = "image"
+title = "Fresh Expo Go QR code"
+description = "Scan this QR in Expo Go to open the restarted QuickProp Agent development session, which includes the corrected Leads route."
+logical_id = "c4744328-642c-4a52-89e8-3beae017010c"
+content_hash = "sha256:a26b4d540bef66a9bbc479447a70e34ba72541b9ebfd00d57b826abf9561ead0"
+size = 540
+mtime_ms = 1795853596883
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:cf900b3f-04ce-456b-888c-760ecb412036/c4744328-642c-4a52-89e8-3beae017010c/32546aeb-d941-446e-8381-4598a153df48"
+storage_version_token = "1795853600811622"
+content_type = "image/png"

@@ -98,6 +98,7 @@ function RootLayoutNav() {
     return (
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="leads" />
         <Stack.Screen
           name="new-listing"
           options={{ presentation: 'modal', animation: 'slide_from_bottom' }}

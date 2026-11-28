@@ -273,7 +273,7 @@ export default function DashboardScreen() {
           subtitle={newLeads > 0 ? `${newLeads} new` : undefined}
           onPress={() => {
             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-            navigation.navigate('leads' as never);
+            router.push('/leads');
           }}
           testID="dashboard-active-leads"
         />

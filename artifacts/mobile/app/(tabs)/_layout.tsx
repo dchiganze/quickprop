@@ -133,7 +133,6 @@ export default function TabLayout() {
           name="profile"
           options={{ href: null }}
         />
-        <Tabs.Screen name="leads" options={{ href: null }} />
         <Tabs.Screen name="tasks" options={{ href: null }} />
       </Tabs>
 
