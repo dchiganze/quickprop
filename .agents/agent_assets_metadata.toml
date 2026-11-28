@@ -687,3 +687,17 @@ mtime_ms = 1795849576925
 storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:cf900b3f-04ce-456b-888c-760ecb412036/5b37aa69-d371-4de8-b4c1-f393c68c56bf/77c86e75-4817-42d1-9640-f16c6d64c5d0"
 storage_version_token = "1795849591516704"
 content_type = "image/png"
+
+[[outputs]]
+id = "O8TLCLBWW8mhyEPRjsNLa"
+uri = "file://attached_assets/quickprop-expo-qr-20261128.png"
+type = "image"
+title = "Fresh QuickProp Expo Go QR code"
+description = "Scan this code with Expo Go to open the restarted mobile development server."
+logical_id = "b61545b7-7785-4029-bf70-aa3bde79d7f2"
+content_hash = "sha256:1caccfc58bc18dd5a2c239999c53811f7826f20a905ba718fe06fa0a5edc4008"
+size = 776
+mtime_ms = 1795852465649
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:cf900b3f-04ce-456b-888c-760ecb412036/b61545b7-7785-4029-bf70-aa3bde79d7f2/982a66ab-c103-40e9-b716-ee46bf99fd48"
+storage_version_token = "1795852474754836"
+content_type = "image/png"
