@@ -10,6 +10,15 @@ export function buildCatalogueWhatsAppCaption(agentId?: string, agentName?: stri
   return `Click here to view my entire catalogue on ${catalogueUrl}`;
 }
 
+export function buildCatalogueBrochureWhatsAppCaption(
+  agentId?: string,
+  agentName?: string,
+  agencyName?: string,
+): string {
+  const catalogueUrl = catalogueShareLinks(agentId, agentName, agencyName).webUrl.replace(/^https?:\/\//i, '');
+  return `Click here to keep up to date with my entire catalogue ${catalogueUrl}`;
+}
+
 export type CatalogueMode = 'agent' | 'company';
 
 export function formatSharePrice(property: Pick<Property, 'price' | 'currency' | 'type'>): string {

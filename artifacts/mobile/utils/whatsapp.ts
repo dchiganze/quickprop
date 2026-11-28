@@ -14,6 +14,7 @@ import {
   runPropertyFlyerShare,
 } from '@/utils/socialShareFlow';
 import {
+  buildCatalogueBrochureWhatsAppCaption,
   buildCatalogueWhatsAppCaption,
   buildPropertyFlyerCaption,
 } from '@/utils/shareContent';
@@ -160,7 +161,7 @@ export async function shareCataloguePdfWithCaption(
   agentName?: string,
   agencyName?: string,
 ): Promise<{ caption: string }> {
-  const caption = buildCatalogueWhatsAppCaption(agentId, agentName, agencyName);
+  const caption = buildCatalogueBrochureWhatsAppCaption(agentId, agentName, agencyName);
   await Clipboard.setStringAsync(caption).catch(() => {});
 
   if (Platform.OS === 'web') {

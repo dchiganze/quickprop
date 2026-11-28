@@ -440,15 +440,17 @@ export function ShareHubSheet({ visible, onClose }: Props) {
         <TouchableOpacity
           style={[s.shareBtn, { backgroundColor: '#25D366' + '14', borderColor: '#25D366' + '40' }]}
           onPress={() => sharePropertyWhatsApp(p)}
-          disabled={sharing}
+          disabled={sharing || flyer.loading}
           activeOpacity={0.75}
         >
           <View style={[s.shareBtnIcon, { backgroundColor: '#25D366' }]}>
             <Ionicons name="chatbubble-ellipses-outline" size={22} color="#FFF" />
           </View>
           <View style={s.shareBtnText}>
-             <Text style={[s.shareBtnLabel, { color: colors.foreground }]}>Share to WhatsApp</Text>
-              <Text style={[s.shareBtnSub, { color: colors.mutedForeground }]}>Property image + property link</Text>
+            <Text style={[s.shareBtnLabel, { color: colors.foreground }]}>Share to WhatsApp</Text>
+            <Text style={[s.shareBtnSub, { color: colors.mutedForeground }]}>
+              {flyer.loading ? 'Preparing flyer…' : 'Property image + property link'}
+            </Text>
           </View>
           {sharing ? <ActivityIndicator color={colors.primary} /> : <Ionicons name="chevron-forward" size={16} color={colors.mutedForeground} />}
         </TouchableOpacity>
@@ -459,7 +461,7 @@ export function ShareHubSheet({ visible, onClose }: Props) {
               key={destination}
               style={[s.socialShareBtn, { backgroundColor: colors.card, borderColor: colors.border }]}
               onPress={() => sharePropertySocial(p, destination)}
-              disabled={sharing}
+              disabled={sharing || flyer.loading}
               activeOpacity={0.75}
             >
               <View style={[s.socialShareIcon, { backgroundColor: destination === 'facebook' ? '#1877F2' : '#0A66C2' }]}>
@@ -468,7 +470,9 @@ export function ShareHubSheet({ visible, onClose }: Props) {
               <Text style={[s.socialShareLabel, { color: colors.foreground }]}>
                 {destination === 'facebook' ? 'Facebook' : 'LinkedIn'}
               </Text>
-              <Text style={[s.socialShareHint, { color: colors.mutedForeground }]}>Flyer only</Text>
+              <Text style={[s.socialShareHint, { color: colors.mutedForeground }]}>
+                {flyer.loading ? 'Preparing flyer…' : 'Flyer only'}
+              </Text>
             </TouchableOpacity>
           ))}
         </View>
