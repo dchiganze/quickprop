@@ -14,20 +14,27 @@ import {
 import { router, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useQueryClient } from '@tanstack/react-query';
+import * as ImagePicker from 'expo-image-picker';
+import * as FileSystem from 'expo-file-system/legacy';
 import {
+  getGetCurrentUserFlyerTemplateQueryKey,
   getGetPropertyQueryKey,
+  getStoredMediaUrl,
+  useUpdateCurrentUserFlyerTemplate,
   useGeneratePropertyAIFlyer,
   useGetProperty,
 } from '@workspace/api-client-react';
 import type { PropertyAIFlyerResult } from '@workspace/api-client-react';
 import { getAIFlyerErrorMessage } from '@/lib/ai-flyer-errors';
 import { useAuth } from '@/contexts/AuthContext';
-import { useData, toMobileProperty } from '@/contexts/DataContext';
+import { uploadOneMedia, useData, toMobileProperty } from '@/contexts/DataContext';
 import { KeyboardAwareScrollViewCompat } from '@/components/KeyboardAwareScrollViewCompat';
 import { PropertyFlyer, type PropertyFlyerHandle } from '@/components/PropertyFlyer';
 import { useFlyerSettings } from '@/hooks/useFlyerSettings';
 import { useColors } from '@/hooks/useColors';
 import { resolveFlyerPalette, type FlyerSettings } from '@/utils/propertyFlyer';
+import { getStoredMediaObjectPath } from '@/utils/listingPhoto';
 import { propertyShareLinks } from '@/utils/shareLinks';
 import { buildPropertyFlyerCaption } from '@/utils/shareContent';
 import { sharePropertyGeneric } from '@/utils/whatsapp';
@@ -87,6 +94,7 @@ export default function FlyerShareScreen() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const { id = '' } = useLocalSearchParams<{ id: string }>();
+  const queryClient = useQueryClient();
   const { properties } = useData();
   const { user } = useAuth();
   const localProperty = properties.find((item) => item.id === String(id));
@@ -101,6 +109,8 @@ export default function FlyerShareScreen() {
   const property: Property | undefined = localProperty
     ?? (propertyQuery.data ? toMobileProperty(propertyQuery.data) : undefined);
   const flyer = useFlyerSettings(property, user);
+  const canManageFlyerTemplate = !!user && ['agent', 'senior_agent', 'principal'].includes(user.role);
+  const updateFlyerTemplate = useUpdateCurrentUserFlyerTemplate();
   const generateAIFlyer = useGeneratePropertyAIFlyer();
   const flyerRef = useRef<PropertyFlyerHandle>(null);
   const [step, setStep] = useState<Step>('choose');
@@ -110,6 +120,7 @@ export default function FlyerShareScreen() {
   const [generationError, setGenerationError] = useState('');
   const [generating, setGenerating] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [savingTemplate, setSavingTemplate] = useState(false);
 
   const listingStatus = property?.pendingStatus ?? property?.status;
   const aiAvailable = remoteId > 0
@@ -155,6 +166,69 @@ export default function FlyerShareScreen() {
     setGenerationError('');
     if (nextMode === 'ai') setStep('prompt');
     else setStep('preview');
+  };
+
+  const handleFlyerTemplateUpload = async () => {
+    if (savingTemplate || !canManageFlyerTemplate || !user) return;
+    setSavingTemplate(true);
+    let templateSaved = false;
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert('Photo access required', 'Allow QuickProp to access your photo library to choose a flyer template.');
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: false,
+        quality: 0.95,
+      });
+      if (result.canceled || !result.assets[0]) return;
+
+      const asset = result.assets[0];
+      const localInfo = Platform.OS !== 'web'
+        ? await FileSystem.getInfoAsync(asset.uri).catch(() => null)
+        : null;
+      const browserBlob = Platform.OS === 'web'
+        ? await fetch(asset.uri).then((response) => response.blob())
+        : null;
+      const localFileSize = localInfo && 'size' in localInfo ? localInfo.size : undefined;
+      const fileSize = asset.fileSize ?? localFileSize ?? browserBlob?.size;
+      if (fileSize && fileSize > 10 * 1024 * 1024) {
+        throw new Error('Choose an image smaller than 10 MB.');
+      }
+
+      const uploadedUrl = await uploadOneMedia(asset.uri, 'image');
+      const templatePath = getStoredMediaObjectPath(uploadedUrl);
+      if (!templatePath) throw new Error('QuickProp could not save that template image.');
+
+      const saved = await updateFlyerTemplate.mutateAsync({ data: { templatePath } });
+      queryClient.setQueryData([...getGetCurrentUserFlyerTemplateQueryKey(), user.id], saved);
+      templateSaved = true;
+
+      if (!saved.templatePath) throw new Error('The saved template image path could not be loaded.');
+      const objectPath = getStoredMediaObjectPath(saved.templatePath);
+      if (!objectPath) throw new Error('The saved template image path could not be loaded.');
+      const media = await queryClient.fetchQuery({
+        queryKey: ['agent-flyer-template-media', user.id, objectPath],
+        queryFn: () => getStoredMediaUrl({ objectPath }),
+        staleTime: 10 * 60 * 1000,
+      });
+      if (!media.url) throw new Error('The saved template preview could not be loaded.');
+
+      setMode('template');
+      setStep('preview');
+    } catch (error) {
+      Alert.alert(
+        templateSaved ? 'Template saved' : 'Template not saved',
+        templateSaved
+          ? `Your template is saved to Profile, but its preview could not be opened. Tap Template Flyer to try again. ${error instanceof Error ? error.message : 'Please try again.'}`
+          : error instanceof Error ? error.message : 'Please try again with a PNG or JPG image.',
+      );
+    } finally {
+      setSavingTemplate(false);
+    }
   };
 
   const handleGenerate = async () => {
@@ -266,7 +340,7 @@ export default function FlyerShareScreen() {
         <View style={styles.content}>
           <Text style={[styles.introTitle, { color: colors.foreground }]}>How should this flyer look?</Text>
           <Text style={[styles.introCopy, { color: colors.mutedForeground }]}>
-            Use the standard design, ask AI for a variation, or apply your saved agent template.
+            Use the standard design, ask AI for a variation, or apply a saved agent template. Upload one here if needed.
           </Text>
           <ChoiceCard
             title="Standard Flyer"
@@ -287,12 +361,17 @@ export default function FlyerShareScreen() {
           />
           <ChoiceCard
             title="Template Flyer"
-            detail={flyer.templateBackgroundUri
-              ? 'Apply your saved template image to this listing.'
-              : 'Upload a template in Profile to enable this option.'}
+            detail={savingTemplate
+              ? 'Uploading and saving your template…'
+              : flyer.templateBackgroundUri
+                ? 'Apply your saved template image to this listing.'
+                : 'Upload an image here. It will be saved to Profile for future flyers.'}
             icon="image-outline"
-            disabled={!flyer.templateBackgroundUri}
-            onPress={() => chooseMode('template')}
+            disabled={!canManageFlyerTemplate || savingTemplate}
+            onPress={() => {
+              if (flyer.templateBackgroundUri) chooseMode('template');
+              else void handleFlyerTemplateUpload();
+            }}
             testID="choose-template-flyer"
           />
           <View style={[styles.infoNote, { backgroundColor: colors.secondary, borderColor: colors.border }]}>
