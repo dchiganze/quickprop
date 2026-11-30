@@ -13,7 +13,7 @@ test("WhatsApp flyer caption links to the signed-in agent's public catalogue", (
 
   assert.equal(
     buildPropertyFlyerCaption(agentId, "Douglas Chiganze", "DBT Properties"),
-    `Click here to view my entire catalogue on https://www.quickprop.co.zw/douglaschiganzedbt`,
+    "Click this link to view all my properties www.quickprop.co.zw/douglaschiganzedbt",
   );
   assert.equal(
     buildCatalogueWhatsAppCaption(agentId, "Douglas Chiganze", "DBT Properties"),

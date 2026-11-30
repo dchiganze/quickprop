@@ -2,7 +2,8 @@ import { Property } from '@/types';
 import { catalogueShareLinks, propertyShareLinks } from './shareLinks';
 
 export function buildPropertyFlyerCaption(agentId?: string, agentName?: string, agencyName?: string): string {
-  return buildCatalogueWhatsAppCaption(agentId, agentName, agencyName);
+  const catalogueUrl = catalogueShareLinks(agentId, agentName, agencyName).webUrl.replace(/^https?:\/\//i, '');
+  return `Click this link to view all my properties ${catalogueUrl}`;
 }
 
 export function buildCatalogueWhatsAppCaption(agentId?: string, agentName?: string, agencyName?: string): string {

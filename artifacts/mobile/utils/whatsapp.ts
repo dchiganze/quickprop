@@ -86,10 +86,13 @@ export async function sharePropertyToWhatsApp(
     return { caption, sharedPhoto: true };
   }
 
+  // Some WhatsApp share extensions discard text when an image is attached.
+  // Keep the exact caption ready to paste on every native sharing path.
+  await Clipboard.setStringAsync(caption).catch(() => {});
+
   if (isExpoGo) {
     const cardUri = await prepareShareImage(captureCard);
     await options.beforeNativeShare?.();
-    await Clipboard.setStringAsync(caption);
     await shareImageWithSystemSheet(cardUri, 'QuickProp property flyer');
     return { caption, sharedPhoto: true };
   }

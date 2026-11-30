@@ -11,7 +11,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { Property } from '@/types';
 import { propertyShareLinks } from '@/utils/shareLinks';
 import {
-  buildCatalogueWhatsAppCaption,
+  buildPropertyFlyerCaption,
   buildPropertyShareMessage,
   formatSharePrice,
 } from '@/utils/shareContent';
@@ -239,7 +239,7 @@ export function ShareHubSheet({ visible, onClose }: Props) {
           ?? Promise.reject(new Error('Unable to prepare the property image.')),
         {
           beforeNativeShare,
-          caption: buildCatalogueWhatsAppCaption(user?.id, user?.name, agencyName),
+          caption: buildPropertyFlyerCaption(user?.id, user?.name, agencyName),
         },
       );
       handleClose();
