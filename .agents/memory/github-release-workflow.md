@@ -19,12 +19,11 @@ Do not infer a stalled Android build from an unchanged GitHub run timestamp or a
 
 ## Android version and track bookkeeping
 
-Persist the highest submitted Android version code as the source baseline after a successful submission; the CI increment only affects its temporary checkout.
-The latest confirmed Android Internal release is versionCode 40; the successful build workflow persisted versionCode 40 to the release branch.
+Keep the Android app's source versionCode at the highest code already consumed by Play; the release workflow increments that baseline for the next build.
 
-**Why:** Reusing a stale baseline generates a version code Google Play has already consumed. Uploading a bundle to Internal also consumes its code; moving it to Production requires promotion rather than uploading it again.
+**Why:** Play reported a code as already used even though the source branch still held the previous baseline, so a failed workflow does not guarantee that its bundle's code is available again.
 
-**How to apply:** Check the highest used Play version before building. For a new bundle intended directly for Production, prevent the automatic Internal upload, then use the manual submission workflow with that build's artifact. Never cancel native compilation merely to change tracks.
+**How to apply:** After any upload attempt, verify the highest code consumed by Play before choosing the next baseline. Uploading to Internal consumes the code; promote that same release to Production rather than uploading it again.
 
 ## Expo native module alignment
 
