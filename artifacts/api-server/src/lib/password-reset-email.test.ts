@@ -3,6 +3,7 @@ import { mock, test } from "node:test";
 import {
   checkAdminPasswordResetEmailReadiness,
   sendAdminPasswordResetEmail,
+  sendEmailLoginCodeEmail,
   sendPasswordSetupCodeEmail,
 } from "./housekeeping-delivery";
 
@@ -137,6 +138,55 @@ test("initial password setup email sends a short-lived code instead of a link", 
         "password-setup-42",
       ),
       { status: "sent", providerMessageId: "resend-setup-42" },
+    );
+  } finally {
+    fetchMock.mock.restore();
+    restoreEnv("RESEND_API_KEY", previousKey);
+    restoreEnv("QUICKPROP_EMAIL_FROM", previousFrom);
+  }
+});
+
+test("email sign-in sends a one-time code through the configured email provider", async () => {
+  const previousKey = process.env.RESEND_API_KEY;
+  const previousFrom = process.env.QUICKPROP_EMAIL_FROM;
+  process.env.RESEND_API_KEY = "test-resend-key";
+  process.env.QUICKPROP_EMAIL_FROM = "QuickProp <login@example.test>";
+  const fetchMock = mock.method(
+    globalThis,
+    "fetch",
+    async (
+      input: Parameters<typeof globalThis.fetch>[0],
+      init?: Parameters<typeof globalThis.fetch>[1],
+    ): Promise<Response> => {
+      assert.equal(String(input), "https://api.resend.com/emails");
+      const headers = new Headers(init?.headers);
+      assert.equal(headers.get("idempotency-key"), "email-login-42");
+      const body = JSON.parse(String(init?.body)) as {
+        from: string;
+        to: string[];
+        subject: string;
+        text: string;
+        html: string;
+      };
+      assert.equal(body.from, "QuickProp <login@example.test>");
+      assert.deepEqual(body.to, ["agent@example.test"]);
+      assert.match(body.subject, /sign-in code/i);
+      assert.match(body.text, /00429017/);
+      assert.match(body.text, /expires in 10 minutes/i);
+      assert.match(body.html, /00429017/);
+      return Response.json({ id: "resend-email-login-42" });
+    },
+  );
+
+  try {
+    assert.deepEqual(
+      await sendEmailLoginCodeEmail(
+        "agent@example.test",
+        "QuickProp Agent",
+        "00429017",
+        "email-login-42",
+      ),
+      { status: "sent", providerMessageId: "resend-email-login-42" },
     );
   } finally {
     fetchMock.mock.restore();

@@ -48,6 +48,13 @@ function env(name: string): string | undefined {
   return value || undefined;
 }
 
+export function isEmailDeliveryConfigured(): boolean {
+  return Boolean(
+    env("QUICKPROP_EMAIL_WEBHOOK_URL")
+      || (env("RESEND_API_KEY") && env("QUICKPROP_EMAIL_FROM")),
+  );
+}
+
 export async function checkAdminPasswordResetEmailReadiness(): Promise<
   { ready: true } | { ready: false; reason: string }
 > {
@@ -112,6 +119,22 @@ export async function sendPasswordSetupCodeEmail(
     { Authorization: `Bearer ${resendKey}` },
   );
   return { status: "sent", providerMessageId: result.id ?? result.messageId };
+}
+
+export async function sendEmailLoginCodeEmail(
+  email: string,
+  name: string,
+  code: string,
+  idempotencyKey: string,
+): Promise<DeliveryResult> {
+  const safeName = name.replace(/[<>&"]/g, "");
+  return sendEmailMessage({
+    to: email,
+    subject: "Your QuickProp sign-in code",
+    text: `Hello ${safeName},\n\nUse this one-time code to sign in to QuickProp Agent: ${code}\n\nThe code expires in 10 minutes and can only be used once. If you did not request this, you can ignore this email.`,
+    html: `<p>Hello ${safeName},</p><p>Use this one-time code to sign in to QuickProp Agent:</p><p style="font-size:28px;font-weight:700;letter-spacing:6px">${code}</p><p>The code expires in 10 minutes and can only be used once.</p><p>If you did not request this, you can ignore this email.</p>`,
+    idempotencyKey,
+  });
 }
 
 export async function sendAgentSetupEmail(

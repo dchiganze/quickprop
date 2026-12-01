@@ -228,6 +228,44 @@ export const VerifyPhoneLoginResponse = zod.object({
   "accessToken": zod.string().describe('Signed bearer token for native clients, valid for up to 30 days.')
 }))
 
+/**
+ * @summary Send a one-time sign-in code to an eligible account email
+ */
+export const startEmailLoginBodyEmailMax = 320;
+
+export const StartEmailLoginBody = zod.object({
+  "email": zod.string().email().max(startEmailLoginBodyEmailMax)
+})
+
+export const StartEmailLoginResponse = zod.object({
+  "message": zod.string(),
+  "retryAfterSeconds": zod.number().min(1)
+})
+
+/**
+ * @summary Verify an email sign-in code and issue a mobile session
+ */
+export const verifyEmailLoginBodyEmailMax = 320;
+export const verifyEmailLoginBodyCodeRegExp = new RegExp('^\\d{8}$');
+
+export const VerifyEmailLoginBody = zod.object({
+  "email": zod.string().email().max(verifyEmailLoginBodyEmailMax),
+  "code": zod.string().regex(verifyEmailLoginBodyCodeRegExp)
+})
+
+export const VerifyEmailLoginResponse = zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "email": zod.string(),
+  "phone": zod.string().nullish(),
+  "role": zod.string().describe('principal | admin | senior_agent | agent | receptionist | marketing | viewer'),
+  "branchId": zod.number().nullish(),
+  "linkedAgentId": zod.number().nullish(),
+  "status": zod.string().describe('active | suspended | inactive | deleted (tombstone; excluded from team lists)'),
+  "avatarUrl": zod.string().nullish()
+}).and(zod.object({
+  "accessToken": zod.string().describe('Signed bearer token for native clients, valid for up to 30 days.')
+}))
 
 export const GetPasskeyRegistrationOptionsResponse = zod.object({
   "challengeId": zod.string(),

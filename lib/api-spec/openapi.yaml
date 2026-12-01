@@ -240,6 +240,52 @@ paths:
           description: Code is invalid or account is not eligible
         "503":
           description: Phone verification service unavailable
+  /auth/email/start:
+    post:
+      operationId: startEmailLogin
+      tags: [auth]
+      summary: Send a one-time sign-in code to an eligible account email
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmailLoginStartInput"
+      responses:
+        "202":
+          description: Generic response that does not reveal whether an email is registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmailLoginStartResult"
+        "400":
+          description: Invalid email address
+        "503":
+          description: Email verification service unavailable
+  /auth/email/verify:
+    post:
+      operationId: verifyEmailLogin
+      tags: [auth]
+      summary: Verify an email sign-in code and issue a mobile session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmailLoginVerifyInput"
+      responses:
+        "200":
+          description: Verified email and eligible QuickProp account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResult"
+        "400":
+          description: Invalid request
+        "401":
+          description: Code is invalid or account is not eligible
+        "503":
+          description: Email verification service unavailable
   /auth/passkeys/registration/options:
     post:
       operationId: getPasskeyRegistrationOptions
@@ -3597,6 +3643,23 @@ components:
       properties:
         phone: { type: string }
         code: { type: string, minLength: 4, maxLength: 10 }
+    EmailLoginStartInput:
+      type: object
+      required: [email]
+      properties:
+        email: { type: string, format: email, maxLength: 320 }
+    EmailLoginStartResult:
+      type: object
+      required: [message, retryAfterSeconds]
+      properties:
+        message: { type: string }
+        retryAfterSeconds: { type: integer, minimum: 1 }
+    EmailLoginVerifyInput:
+      type: object
+      required: [email, code]
+      properties:
+        email: { type: string, format: email, maxLength: 320 }
+        code: { type: string, pattern: '^\d{8}$' }
     LoginResult:
       allOf:
         - $ref: "#/components/schemas/User"

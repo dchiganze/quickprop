@@ -167,6 +167,9 @@ import type {
   PasswordResetResult,
   PasswordSetupCodeCompleteInput,
   PasswordSetupCodeRequestInput,
+  EmailLoginStartInput,
+  EmailLoginStartResult,
+  EmailLoginVerifyInput,
   PhoneLoginRateLimitError,
   PhoneLoginStartInput,
   PhoneLoginStartResult,
@@ -1074,6 +1077,40 @@ export const useVerifyPhoneLogin = <TError = ErrorType<void>,
       > => {
       return useMutation(getVerifyPhoneLoginMutationOptions(options));
     }
+
+export const getStartEmailLoginUrl = () => `/api/auth/email/start`
+
+/**
+ * @summary Send a one-time sign-in code to an eligible account email
+ */
+export const startEmailLogin = async (
+  input: EmailLoginStartInput,
+  options?: RequestInit,
+): Promise<EmailLoginStartResult> => {
+  return customFetch<EmailLoginStartResult>(getStartEmailLoginUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(input),
+  });
+};
+
+export const getVerifyEmailLoginUrl = () => `/api/auth/email/verify`
+
+/**
+ * @summary Verify an email sign-in code and issue a mobile session
+ */
+export const verifyEmailLogin = async (
+  input: EmailLoginVerifyInput,
+  options?: RequestInit,
+): Promise<LoginResult> => {
+  return customFetch<LoginResult>(getVerifyEmailLoginUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(input),
+  });
+};
 
 export const getGetPasskeyRegistrationOptionsUrl = () => {
 

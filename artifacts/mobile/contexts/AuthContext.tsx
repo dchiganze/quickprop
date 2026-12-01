@@ -13,8 +13,10 @@ import {
 import { OFFLINE_LISTINGS_CACHE_PREFIX } from '@/lib/offline-listings-cache';
 import { clearCachedOfflineMediaForUser } from '@/utils/offlineMedia';
 import {
+  startEmailLogin as sendEmailLoginCode,
   ApiError,
   startPhoneLogin as sendPhoneLoginCode,
+  verifyEmailLogin as verifyEmailLoginCode,
   verifyPhoneLogin as verifyPhoneLoginCode,
 } from '@workspace/api-client-react';
 
@@ -24,6 +26,8 @@ interface AuthContextType {
   login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
   startPhoneLogin: (phone: string, androidAppHash?: string) => Promise<{ success: boolean; error?: string; retryAfterSeconds?: number }>;
   verifyPhoneLogin: (phone: string, code: string) => Promise<{ success: boolean; error?: string }>;
+  startEmailLogin: (email: string) => Promise<{ success: boolean; error?: string; retryAfterSeconds?: number }>;
+  verifyEmailLogin: (email: string, code: string) => Promise<{ success: boolean; error?: string }>;
   signInWithPasskey: () => Promise<{ success: boolean; error?: string }>;
   registerPasskey: () => Promise<{ success: boolean; error?: string }>;
   logout: () => Promise<void>;
@@ -262,6 +266,8 @@ const AuthContext = createContext<AuthContextType>({
   login: async () => ({ success: false }),
   startPhoneLogin: async () => ({ success: false }),
   verifyPhoneLogin: async () => ({ success: false }),
+  startEmailLogin: async () => ({ success: false }),
+  verifyEmailLogin: async () => ({ success: false }),
   signInWithPasskey: async () => ({ success: false }),
   registerPasskey: async () => ({ success: false }),
   logout: async () => {},
@@ -427,6 +433,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const startEmailLogin = async (email: string) => {
+    if (!apiBaseUrl) return { success: false, error: 'Email sign-in needs a server connection.' };
+    try {
+      const result = await sendEmailLoginCode({ email });
+      return { success: true, retryAfterSeconds: result.retryAfterSeconds };
+    } catch (error) {
+      return { success: false, ...phoneLoginErrorResult(error, 'Could not send a verification code.') };
+    }
+  };
+
+  const verifyEmailLogin = async (email: string, code: string) => {
+    if (!apiBaseUrl) return { success: false, error: 'Email sign-in needs a server connection.' };
+    try {
+      const result = await verifyEmailLoginCode({ email, code });
+      if (!result?.accessToken) {
+        return { success: false, error: 'That code could not be verified.' };
+      }
+      const loggedInUser = await withLocalProfilePhoto(toMobileUser(result));
+      const currentStoredIdentity = storedUserIdentity(await AsyncStorage.getItem(AUTH_KEY));
+      const nextIdentity = `${loggedInUser.id}:${loggedInUser.email.toLowerCase()}`;
+      if (currentStoredIdentity && currentStoredIdentity !== nextIdentity) await clearLocalAccountData();
+      await Promise.all([
+        AsyncStorage.setItem(AUTH_KEY, JSON.stringify(loggedInUser)),
+        storeToken(result.accessToken),
+      ]);
+      setUser(loggedInUser);
+      return { success: true };
+    } catch (error) {
+      return { success: false, ...phoneLoginErrorResult(error, 'That code could not be verified.') };
+    }
+  };
+
   const signInWithPasskey = async () => {
     if (!apiBaseUrl || Platform.OS === 'web') return { success: false, error: 'Passkeys are available in the iPhone and Android apps.' };
     try {
@@ -458,7 +496,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const Passkeys = await import('react-native-passkeys');
       const token = await getStoredToken();
-      if (!token) return { success: false, error: 'Sign in with SMS first to add a passkey.' };
+      if (!token) return { success: false, error: 'Sign in with a verification code first to add a passkey.' };
       const optionsResponse = await fetch(apiUrl('/auth/passkeys/registration/options'), {
         method: 'POST', headers: { Authorization: `Bearer ${token}` },
       });
@@ -589,7 +627,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, startPhoneLogin, verifyPhoneLogin, signInWithPasskey, registerPasskey, logout, deleteAccount, updateUser, updateMarketplaceAvatar, handleProfilePhotoLoadError }}>
+    <AuthContext.Provider value={{ user, loading, login, startPhoneLogin, verifyPhoneLogin, startEmailLogin, verifyEmailLogin, signInWithPasskey, registerPasskey, logout, deleteAccount, updateUser, updateMarketplaceAvatar, handleProfilePhotoLoadError }}>
       {children}
     </AuthContext.Provider>
   );

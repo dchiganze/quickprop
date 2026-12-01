@@ -573,6 +573,24 @@ export interface PhoneLoginVerifyInput {
   code: string;
 }
 
+export interface EmailLoginStartInput {
+  /** @maxLength 320 */
+  email: string;
+}
+
+export interface EmailLoginStartResult {
+  message: string;
+  /** @minimum 1 */
+  retryAfterSeconds: number;
+}
+
+export interface EmailLoginVerifyInput {
+  /** @maxLength 320 */
+  email: string;
+  /** @pattern ^\d{8}$ */
+  code: string;
+}
+
 export interface User {
   id: number;
   name: string;

@@ -30,7 +30,7 @@ const openUrl = (url: string) => {
   Linking.openURL(url).catch(() => Alert.alert('Could not open link', url));
 };
 
-type Mode = 'welcome' | 'phone';
+type Mode = 'welcome' | 'phone' | 'email';
 type PhoneCountry = { isoCode: TCountryCode; name: string; dialCode: string; flag: string };
 
 const PHONE_COUNTRIES: PhoneCountry[] = Object.entries(countries)
@@ -59,7 +59,14 @@ export default function LoginScreen() {
   const dark = useColorScheme() === 'dark';
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
-  const { startPhoneLogin, verifyPhoneLogin, signInWithPasskey, registerPasskey } = useAuth();
+  const {
+    startPhoneLogin,
+    verifyPhoneLogin,
+    startEmailLogin,
+    verifyEmailLogin,
+    signInWithPasskey,
+    registerPasskey,
+  } = useAuth();
   const [mode, setMode] = useState<Mode>('welcome');
   const [loading, setLoading] = useState(false);
   const [phone, setPhone] = useState('');
@@ -68,6 +75,10 @@ export default function LoginScreen() {
   const [countrySearch, setCountrySearch] = useState('');
   const [phoneCode, setPhoneCode] = useState('');
   const [phoneCodeSent, setPhoneCodeSent] = useState(false);
+  const [email, setEmail] = useState('');
+  const [emailCode, setEmailCode] = useState('');
+  const [emailCodeSent, setEmailCodeSent] = useState(false);
+  const [emailOtpCooldownUntil, setEmailOtpCooldownUntil] = useState(0);
   const [phoneOtpCooldowns, setPhoneOtpCooldowns] = useState<Record<string, number>>({});
   const [cooldownClock, setCooldownClock] = useState(Date.now());
   const phoneRef = useRef(phone);
@@ -80,9 +91,13 @@ export default function LoginScreen() {
   const fullPhoneNumber = toInternationalPhone(phone, phoneCountry);
   const phoneOtpCooldownUntil = phoneOtpCooldowns[fullPhoneNumber] ?? 0;
   const phoneOtpRetrySeconds = Math.max(0, Math.ceil((phoneOtpCooldownUntil - cooldownClock) / 1000));
+  const emailOtpRetrySeconds = Math.max(0, Math.ceil((emailOtpCooldownUntil - cooldownClock) / 1000));
 
   useEffect(() => {
-    if (!Object.values(phoneOtpCooldowns).some((deadline) => deadline > Date.now())) return;
+    if (
+      !Object.values(phoneOtpCooldowns).some((deadline) => deadline > Date.now())
+      && emailOtpCooldownUntil <= Date.now()
+    ) return;
     const timer = setInterval(() => {
       const now = Date.now();
       setCooldownClock(now);
@@ -94,7 +109,7 @@ export default function LoginScreen() {
       });
     }, 1000);
     return () => clearInterval(timer);
-  }, [phoneOtpCooldowns]);
+  }, [phoneOtpCooldowns, emailOtpCooldownUntil]);
 
   const setPhoneOtpCooldown = (number: string, seconds: number, replace = false) => {
     const deadline = Date.now() + Math.max(0, seconds) * 1000;
@@ -181,25 +196,69 @@ export default function LoginScreen() {
     const result = await verifyPhoneLogin(toInternationalPhone(phone, phoneCountry), cleanCode);
     setLoading(false);
     if (result.success) {
-      Alert.alert('Signed in', 'Would you like to add a passkey for faster sign-in on this device?', [
-        { text: 'Not now', style: 'cancel', onPress: () => router.replace('/(tabs)') },
-        { text: 'Add passkey', onPress: async () => {
-          const added = await registerPasskey();
-          if (!added.success) Alert.alert('Passkey not added', added.error || 'Try again from your next sign-in.');
-          router.replace('/(tabs)');
-        } },
-      ]);
+      promptForPasskey();
     }
     else Alert.alert('Sign-in failed', result.error || 'Check the code and try again.');
   };
   verifyOtpRef.current = handleVerifyPhoneCode;
+
+  const promptForPasskey = () => Alert.alert(
+    'Signed in',
+    'Would you like to add a passkey for faster sign-in on this device?',
+    [
+      { text: 'Not now', style: 'cancel', onPress: () => router.replace('/(tabs)') },
+      { text: 'Add passkey', onPress: async () => {
+        const added = await registerPasskey();
+        if (!added.success) Alert.alert('Passkey not added', added.error || 'Try again from your next sign-in.');
+        router.replace('/(tabs)');
+      } },
+    ],
+  );
+
+  const handleSendEmailCode = async () => {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      Alert.alert('Enter a valid email', 'Use the email address saved on your QuickProp account.');
+      return;
+    }
+    if (emailOtpRetrySeconds > 0 || loading) return;
+
+    setLoading(true);
+    setCooldownClock(Date.now());
+    setEmailOtpCooldownUntil(Date.now() + 60_000);
+    setEmailCode('');
+    const result = await startEmailLogin(normalizedEmail);
+    setLoading(false);
+    if (result.retryAfterSeconds !== undefined) {
+      setCooldownClock(Date.now());
+      setEmailOtpCooldownUntil(Date.now() + result.retryAfterSeconds * 1000);
+    }
+    if (result.success) {
+      setEmailCodeSent(true);
+    } else {
+      Alert.alert('Could not request a code', result.error || 'Please try again.');
+    }
+  };
+
+  const handleVerifyEmailCode = async (codeValue = emailCode) => {
+    const cleanCode = codeValue.replace(/\D/g, '').slice(0, 8);
+    if (cleanCode.length !== 8 || loading) return;
+    setLoading(true);
+    const result = await verifyEmailLogin(email.trim().toLowerCase(), cleanCode);
+    setLoading(false);
+    if (result.success) {
+      promptForPasskey();
+    } else {
+      Alert.alert('Sign-in failed', result.error || 'Check the code and try again.');
+    }
+  };
 
   const handlePasskeyLogin = async () => {
     setLoading(true);
     const result = await signInWithPasskey();
     setLoading(false);
     if (result.success) router.replace('/(tabs)');
-    else Alert.alert('Passkey sign-in', result.error || 'No passkey is available for this account yet. Sign in with SMS first to add one.');
+    else Alert.alert('Passkey sign-in', result.error || 'No passkey is available for this account yet. Sign in with a verification code first to add one.');
   };
 
   // Palette: deep navy hero, emerald action, derived from the QuickProp identity.
@@ -319,6 +378,17 @@ export default function LoginScreen() {
                   <Ionicons name="call" size={20} color={colors.foreground} />
                   <Text style={[styles.bigBtnText, { color: colors.foreground }]}>Continue with phone number</Text>
                 </TouchableOpacity>
+                <TouchableOpacity
+                  testID="email-sign-in"
+                  accessibilityRole="button"
+                  style={[styles.bigBtn, { backgroundColor: dark ? colors.secondary : '#EAF0FA' }]}
+                  onPress={() => go('email')}
+                  disabled={loading}
+                  activeOpacity={0.85}
+                >
+                  <Ionicons name="mail-outline" size={20} color={colors.foreground} />
+                  <Text style={[styles.bigBtnText, { color: colors.foreground }]}>Continue with email</Text>
+                </TouchableOpacity>
               </View>
             </>
           )}
@@ -416,6 +486,88 @@ export default function LoginScreen() {
                   >
                     <Text style={[styles.textBtnLabel, { color: colors.foreground }]}>
                       {phoneOtpRetrySeconds > 0 ? `Resend code in ${phoneOtpRetrySeconds}s` : 'Resend code'}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            </>
+          )}
+
+          {mode === 'email' && (
+            <>
+              <Back onPress={() => (emailCodeSent ? setEmailCodeSent(false) : go('welcome'))} />
+              <Text style={[styles.title, { color: colors.foreground }]}>
+                {emailCodeSent ? 'Enter your email code' : 'Your email address'}
+              </Text>
+              <Text style={[styles.sub, { color: colors.mutedForeground }]}>
+                {emailCodeSent
+                  ? 'If this email matches a QuickProp account, an eight-digit code may arrive shortly. Check your inbox and spam folder.'
+                  : 'Enter the email address saved on your QuickProp account. We’ll send a one-time code if it matches.'}
+              </Text>
+              <View style={styles.stack}>
+                {!emailCodeSent ? (
+                  <View style={inputBox}>
+                    <Ionicons name="mail-outline" size={18} color={colors.mutedForeground} style={styles.inputIcon} />
+                    <TextInput
+                      style={[styles.input, { color: colors.foreground }]}
+                      value={email}
+                      onChangeText={setEmail}
+                      placeholder="Email address"
+                      placeholderTextColor={colors.mutedForeground}
+                      keyboardType="email-address"
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      autoComplete="email"
+                      textContentType="emailAddress"
+                      maxLength={320}
+                      accessibilityLabel="Email address on your QuickProp account"
+                      testID="email-login-address"
+                    />
+                  </View>
+                ) : (
+                  <View style={inputBox}>
+                    <Ionicons name="key-outline" size={18} color={colors.mutedForeground} style={styles.inputIcon} />
+                    <TextInput
+                      style={[styles.input, styles.codeInput, { color: colors.foreground }]}
+                      value={emailCode}
+                      onChangeText={(value) => {
+                        const digits = value.replace(/\D/g, '').slice(0, 8);
+                        setEmailCode(digits);
+                        if (digits.length === 8) void handleVerifyEmailCode(digits);
+                      }}
+                      placeholder="Eight-digit code"
+                      placeholderTextColor={colors.mutedForeground}
+                      keyboardType="number-pad"
+                      autoComplete="one-time-code"
+                      textContentType="oneTimeCode"
+                      maxLength={8}
+                      accessibilityLabel="Eight-digit email sign-in code"
+                      testID="email-login-code"
+                    />
+                  </View>
+                )}
+                <Primary
+                  label={emailCodeSent
+                    ? 'Verify code'
+                    : emailOtpRetrySeconds > 0
+                      ? `Wait ${emailOtpRetrySeconds}s`
+                      : 'Send code'}
+                  icon={emailCodeSent ? 'checkmark' : 'mail-outline'}
+                  onPress={emailCodeSent ? () => handleVerifyEmailCode() : handleSendEmailCode}
+                  disabled={!emailCodeSent && emailOtpRetrySeconds > 0}
+                  testID={emailCodeSent ? 'email-login-verify' : 'email-login-send'}
+                />
+                {emailCodeSent && (
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: loading || emailOtpRetrySeconds > 0 }}
+                    testID="email-login-resend"
+                    onPress={handleSendEmailCode}
+                    disabled={loading || emailOtpRetrySeconds > 0}
+                    style={[styles.textBtn, (loading || emailOtpRetrySeconds > 0) && { opacity: 0.55 }]}
+                  >
+                    <Text style={[styles.textBtnLabel, { color: colors.foreground }]}>
+                      {emailOtpRetrySeconds > 0 ? `Resend code in ${emailOtpRetrySeconds}s` : 'Resend code'}
                     </Text>
                   </TouchableOpacity>
                 )}

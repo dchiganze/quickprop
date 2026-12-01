@@ -9,8 +9,8 @@ Every OpenAPI path operation must keep its complete request and response definit
 
 **How to apply:** After editing `lib/api-spec/openapi.yaml`, inspect the surrounding method indentation and run the API-spec code generator before changing frontend consumers.
 
-OpenAPI `format: email` fields currently generate `zod.email()` in this workspace, which is unavailable in the installed Zod 3 runtime; use a plain string schema unless the Zod version is intentionally upgraded.
+The checked-in API clients were generated with Orval 8.21, while the workspace codegen currently runs Orval 8.49. A full generation rewrites many unrelated files and can change generated Zod syntax.
 
-**Why:** A contract can be valid OpenAPI and still break the generated server validator during the required library typecheck.
+**Why:** Routine API changes should not create a broad generated-code migration or alter unrelated validators.
 
-**How to apply:** When adding email-shaped fields, validate the format at the application boundary or upgrade Zod deliberately; do not add the OpenAPI email format casually.
+**How to apply:** After codegen, inspect the full diff and keep unrelated generated output untouched unless intentionally upgrading the generator and validating the whole generated surface.

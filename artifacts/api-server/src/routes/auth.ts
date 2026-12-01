@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { timingSafeEqual } from "node:crypto";
-import { and, desc, eq, gt, gte, inArray, isNull, or } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNull, lt, or } from "drizzle-orm";
 import {
   activityTable,
   auditLogTable,
@@ -39,7 +39,10 @@ import {
   RequestAdminPasswordResetResponse,
   RequestPasswordSetupCodeBody,
   RequestPasswordSetupCodeResponse,
+  StartEmailLoginBody,
+  StartEmailLoginResponse,
   StartPhoneLoginResponse,
+  VerifyEmailLoginBody,
   UpdateCurrentUserAvatarBody,
   UpdateCurrentUserProfileBody,
   UpdateCurrentUserProfileResponse,
@@ -73,7 +76,9 @@ import {
 } from "../lib/admin-recovery";
 import {
   checkAdminPasswordResetEmailReadiness,
+  isEmailDeliveryConfigured,
   sendAdminPasswordResetEmail,
+  sendEmailLoginCodeEmail,
   sendPasswordSetupCodeEmail,
 } from "../lib/housekeeping-delivery";
 import { hashPassword, isScryptHash, verifyPassword } from "../lib/passwords";
@@ -87,6 +92,16 @@ import {
   isPhoneOtpApproved,
   runPhoneOtpStart,
 } from "../lib/phone-otp";
+import {
+  createEmailLoginCode,
+  EMAIL_LOGIN_CODE_MAX_ATTEMPTS,
+  EMAIL_LOGIN_CODE_TTL_MS,
+  EMAIL_LOGIN_RETRY_AFTER_SECONDS,
+  evaluateEmailLoginSendLimit,
+  hashEmailLoginCode,
+  isEligibleEmailLoginAccount,
+  matchesEmailLoginCode,
+} from "../lib/email-login";
 
 const router: IRouter = Router();
 
@@ -237,6 +252,191 @@ router.post("/auth/phone/verify", async (req, res): Promise<void> => {
   } catch {
     req.log.error("Unable to verify phone sign-in");
     res.status(503).json({ error: "Phone sign-in is temporarily unavailable." });
+  }
+});
+
+router.post("/auth/email/start", async (req, res): Promise<void> => {
+  const parsed = StartEmailLoginBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Enter a valid email address." });
+    return;
+  }
+  if (!isEmailDeliveryConfigured()) {
+    res.status(503).json({ error: "Email sign-in is temporarily unavailable." });
+    return;
+  }
+
+  const email = parsed.data.email.trim().toLowerCase();
+  try {
+    const pepper = sessionSecret();
+    const issuedCode = await db.transaction(async (tx) => {
+      const [user] = await tx
+        .select()
+        .from(usersTable)
+        .where(eq(usersTable.email, email))
+        .limit(1)
+        .for("update");
+      if (!user || !isEligibleEmailLoginAccount(user)) return null;
+
+      const now = new Date();
+      const windowStart = new Date(now.getTime() - 10 * 60_000);
+      const cleanupBefore = new Date(now.getTime() - 24 * 60 * 60_000);
+      await tx.delete(passwordResetTokensTable).where(and(
+        eq(passwordResetTokensTable.userId, user.id),
+        eq(passwordResetTokensTable.purpose, "email_login"),
+        lt(passwordResetTokensTable.createdAt, cleanupBefore),
+      ));
+
+      const recentCodes = await tx
+        .select({ createdAt: passwordResetTokensTable.createdAt })
+        .from(passwordResetTokensTable)
+        .where(and(
+          eq(passwordResetTokensTable.userId, user.id),
+          eq(passwordResetTokensTable.purpose, "email_login"),
+          gte(passwordResetTokensTable.createdAt, windowStart),
+        ))
+        .orderBy(desc(passwordResetTokensTable.createdAt));
+      const sendLimit = evaluateEmailLoginSendLimit(
+        recentCodes.map(({ createdAt }) => ({ attemptedAt: createdAt })),
+        now.getTime(),
+      );
+      if (!sendLimit.allowed) return null;
+
+      await tx.update(passwordResetTokensTable)
+        .set({ usedAt: now })
+        .where(and(
+          eq(passwordResetTokensTable.userId, user.id),
+          eq(passwordResetTokensTable.purpose, "email_login"),
+          isNull(passwordResetTokensTable.usedAt),
+        ));
+
+      const code = createEmailLoginCode();
+      const [record] = await tx.insert(passwordResetTokensTable).values({
+        userId: user.id,
+        tokenHash: hashEmailLoginCode(code, user.id, pepper),
+        purpose: "email_login",
+        expiresAt: new Date(now.getTime() + EMAIL_LOGIN_CODE_TTL_MS),
+      }).returning({ id: passwordResetTokensTable.id });
+      return record
+        ? { id: record.id, code, email: user.email, name: user.name, userId: user.id }
+        : null;
+    });
+
+    if (issuedCode) {
+      try {
+        const delivery = await sendEmailLoginCodeEmail(
+          issuedCode.email,
+          issuedCode.name,
+          issuedCode.code,
+          `quickprop-email-login-${issuedCode.id}`,
+        );
+        if (delivery.status !== "sent") {
+          throw new Error(delivery.reason ?? "Email delivery was skipped");
+        }
+      } catch (err) {
+        await db.update(passwordResetTokensTable)
+          .set({ usedAt: new Date() })
+          .where(eq(passwordResetTokensTable.id, issuedCode.id));
+        req.log.error({ err, userId: issuedCode.userId }, "Email sign-in code delivery failed");
+      }
+    }
+
+    res.status(202).json(StartEmailLoginResponse.parse({
+      message: "If an account matches this email, a sign-in code may arrive shortly.",
+      retryAfterSeconds: EMAIL_LOGIN_RETRY_AFTER_SECONDS,
+    }));
+  } catch (err) {
+    req.log.error({ err }, "Unable to start email sign-in");
+    res.status(503).json({ error: "Email sign-in is temporarily unavailable." });
+  }
+});
+
+router.post("/auth/email/verify", async (req, res): Promise<void> => {
+  const parsed = VerifyEmailLoginBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Enter the email address and eight-digit code." });
+    return;
+  }
+
+  const email = parsed.data.email.trim().toLowerCase();
+  const code = parsed.data.code.trim();
+  try {
+    const pepper = sessionSecret();
+    const now = new Date();
+    const result = await db.transaction(async (tx) => {
+      const [account] = await tx
+        .select()
+        .from(usersTable)
+        .where(eq(usersTable.email, email))
+        .limit(1)
+        .for("update");
+      if (!account || !isEligibleEmailLoginAccount(account)) return null;
+
+      const [codeRecord] = await tx
+        .select()
+        .from(passwordResetTokensTable)
+        .where(and(
+          eq(passwordResetTokensTable.userId, account.id),
+          eq(passwordResetTokensTable.purpose, "email_login"),
+          isNull(passwordResetTokensTable.usedAt),
+          gt(passwordResetTokensTable.expiresAt, now),
+        ))
+        .orderBy(desc(passwordResetTokensTable.createdAt))
+        .limit(1)
+        .for("update");
+      if (!codeRecord) return null;
+
+      if (!matchesEmailLoginCode(code, account.id, pepper, codeRecord.tokenHash)) {
+        const attempts = codeRecord.attempts + 1;
+        await tx.update(passwordResetTokensTable)
+          .set({
+            attempts,
+            ...(attempts >= EMAIL_LOGIN_CODE_MAX_ATTEMPTS ? { usedAt: now } : {}),
+          })
+          .where(eq(passwordResetTokensTable.id, codeRecord.id));
+        return null;
+      }
+
+      await tx.update(passwordResetTokensTable)
+        .set({ usedAt: now })
+        .where(and(
+          eq(passwordResetTokensTable.userId, account.id),
+          eq(passwordResetTokensTable.purpose, "email_login"),
+          isNull(passwordResetTokensTable.usedAt),
+        ));
+
+      if (account.status === "invited") {
+        const [activated] = await tx.update(usersTable)
+          .set({ status: "active" })
+          .where(and(
+            eq(usersTable.id, account.id),
+            eq(usersTable.status, "invited"),
+          ))
+          .returning();
+        return activated ? { user: activated, activated: true } : null;
+      }
+      return { user: account, activated: false };
+    });
+
+    if (!result) {
+      res.status(401).json({ error: "The code is invalid, expired, or the account is not eligible." });
+      return;
+    }
+
+    const user = result.user;
+    if (result.activated) {
+      try {
+        await logAudit("activated", "user", user.id, "Agent activated after verifying email sign-in", user.id, user.name);
+      } catch (auditError) {
+        req.log.error({ err: auditError, userId: user.id }, "Agent activation audit logging failed");
+      }
+    }
+    const accessToken = createSessionToken(user.id, sessionSecret());
+    await logAudit("login", "user", user.id, `${user.name} signed in with verified email`, user.id, user.name);
+    res.json({ ...jsonify(toUser(user)), accessToken });
+  } catch (err) {
+    req.log.error({ err }, "Unable to verify email sign-in");
+    res.status(503).json({ error: "Email sign-in is temporarily unavailable." });
   }
 });
 
