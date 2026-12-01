@@ -2,7 +2,7 @@
   "expo": {
     "name": "QuickProp Agent",
     "slug": "mobile",
-    "version": "1.0.3",
+    "version": "1.0.4",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": [
@@ -48,7 +48,7 @@
     "android": {
       "package": "zw.co.melios.quickprop.agent",
       "googleServicesFile": "./google-services.json",
-      "versionCode": 41,
+      "versionCode": 42,
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
         "backgroundColor": "#ffffff"
