@@ -6,6 +6,7 @@ import { Property } from '@/types';
 import { shareProperty } from '@workspace/api-client-react';
 import {
   buildFlyerMessageSharePayload,
+  buildExpoGoFlyerSharePayload,
   buildImageOnlySharePayload,
   isShareCancellation,
   prepareShareImage,
@@ -93,6 +94,14 @@ export async function sharePropertyToWhatsApp(
   if (isExpoGo) {
     const cardUri = await prepareShareImage(captureCard);
     await options.beforeNativeShare?.();
+    if (Platform.OS === 'ios') {
+      await Share.share(buildExpoGoFlyerSharePayload(
+        cardUri,
+        caption,
+        'QuickProp property flyer',
+      ));
+      return { caption, sharedPhoto: true };
+    }
     await shareImageWithSystemSheet(cardUri, 'QuickProp property flyer');
     return { caption, sharedPhoto: true };
   }

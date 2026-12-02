@@ -18,6 +18,18 @@ export function buildFlyerMessageSharePayload(
   };
 }
 
+export function buildExpoGoFlyerSharePayload(
+  imageUri: string,
+  caption: string,
+  title: string,
+) {
+  return {
+    url: imageUri,
+    message: caption,
+    title,
+  };
+}
+
 export function buildImageOnlySharePayload(imageUri: string, dialogTitle: string) {
   return {
     uri: imageUri,

@@ -1,10 +1,39 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  buildExpoGoFlyerSharePayload,
+  buildFlyerMessageSharePayload,
   buildImageOnlySharePayload,
   runGenericPropertyFlyerNativeShare,
   runNativeSocialShare,
 } from '../utils/socialShareFlow.ts';
+
+test('WhatsApp flyer share keeps the caption beside the local image URI', () => {
+  const imageUri = 'file:///var/mobile/Containers/Data/Application/quickprop/flyer.jpg';
+  const caption = 'Click this link to view all my properties www.quickprop.co.zw/douglaschiganzedbt';
+
+  assert.deepEqual(
+    buildFlyerMessageSharePayload(imageUri, caption, 'QuickProp property flyer'),
+    {
+      url: imageUri,
+      type: 'image/jpeg',
+      message: caption,
+      title: 'QuickProp property flyer',
+      failOnCancel: false,
+      useInternalStorage: true,
+    },
+  );
+});
+
+test('Expo Go iOS share payload includes both the flyer URI and WhatsApp caption', () => {
+  const imageUri = 'file:///var/mobile/Containers/Data/Application/quickprop/flyer.jpg';
+  const caption = 'Click this link to view all my properties www.quickprop.co.zw/douglaschiganzedbt';
+
+  assert.deepEqual(
+    buildExpoGoFlyerSharePayload(imageUri, caption, 'QuickProp property flyer'),
+    { url: imageUri, message: caption, title: 'QuickProp property flyer' },
+  );
+});
 
 test('image-only flyer payload keeps the local JPEG URI and matching type metadata', () => {
   const payload = buildImageOnlySharePayload(

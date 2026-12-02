@@ -37,7 +37,7 @@ import { resolveFlyerPalette, type FlyerSettings } from '@/utils/propertyFlyer';
 import { getStoredMediaObjectPath } from '@/utils/listingPhoto';
 import { propertyShareLinks } from '@/utils/shareLinks';
 import { buildPropertyFlyerCaption } from '@/utils/shareContent';
-import { sharePropertyGeneric } from '@/utils/whatsapp';
+import { sharePropertyGeneric, sharePropertyToWhatsApp } from '@/utils/whatsapp';
 import type { Property } from '@/types';
 
 type Step = 'choose' | 'prompt' | 'preview';
@@ -282,6 +282,29 @@ export default function FlyerShareScreen() {
     }
   };
 
+  const handleShareWhatsApp = async () => {
+    if (!property || isBusy || (mode === 'ai' && !generated)) return;
+    setSharing(true);
+    try {
+      await sharePropertyToWhatsApp(
+        property,
+        () => flyerRef.current?.capture()
+          ?? Promise.reject(new Error('Unable to prepare the flyer image.')),
+        {
+          caption: buildPropertyFlyerCaption(user?.id, user?.name, user?.agency),
+        },
+      );
+      router.back();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Please try again.';
+      if (!message.toLowerCase().includes('cancel') && !message.toLowerCase().includes('dismiss')) {
+        Alert.alert('Could not share flyer to WhatsApp', message);
+      }
+    } finally {
+      setSharing(false);
+    }
+  };
+
   if (!property && propertyQuery.isLoading) {
     return (
       <View style={[styles.centered, { backgroundColor: colors.background }]}>
@@ -502,17 +525,29 @@ export default function FlyerShareScreen() {
             </Pressable>
           )}
           <Pressable
-            onPress={handleShare}
+            onPress={handleShareWhatsApp}
             disabled={isBusy || (mode === 'ai' && !generated)}
             style={[styles.primaryButton, { backgroundColor: colors.primary, opacity: isBusy ? 0.7 : 1 }]}
             accessibilityRole="button"
-            testID="share-flyer-preview"
+            testID="share-flyer-whatsapp"
           >
             {sharing
               ? <ActivityIndicator size="small" color={colors.primaryForeground} />
-              : <Ionicons name="share-outline" size={18} color={colors.primaryForeground} />}
+              : <Ionicons name="logo-whatsapp" size={18} color={colors.primaryForeground} />}
             <Text style={[styles.primaryButtonText, { color: colors.primaryForeground }]}>
-              {sharing ? 'Preparing flyer…' : 'Share flyer'}
+              {sharing ? 'Preparing flyer…' : 'Share to WhatsApp with caption'}
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={handleShare}
+            disabled={isBusy || (mode === 'ai' && !generated)}
+            style={[styles.secondaryButton, { borderColor: colors.border, backgroundColor: colors.card, opacity: isBusy ? 0.7 : 1 }]}
+            accessibilityRole="button"
+            testID="share-flyer-other-apps"
+          >
+            <Ionicons name="share-outline" size={18} color={colors.primary} />
+            <Text style={[styles.secondaryButtonText, { color: colors.primary }]}>
+              Share flyer to other apps
             </Text>
           </Pressable>
         </KeyboardAwareScrollViewCompat>
