@@ -3,8 +3,8 @@ import test from 'node:test';
 import {
   buildExpoGoFlyerSharePayload,
   buildFlyerMessageSharePayload,
+  buildIOSFlyerSharePayload,
   buildImageOnlySharePayload,
-  runGenericPropertyFlyerNativeShare,
   runNativeSocialShare,
 } from '../utils/socialShareFlow.ts';
 
@@ -35,6 +35,33 @@ test('Expo Go iOS share payload includes both the flyer URI and WhatsApp caption
   );
 });
 
+test('iOS share sheet gives the flyer to all apps and caption only to WhatsApp', () => {
+  const imageUri = 'file:///var/mobile/Containers/Data/Application/quickprop/flyer.jpg';
+  const caption = 'Click this link to view all my properties www.quickprop.co.zw/douglaschiganzedbt';
+
+  assert.deepEqual(
+    buildIOSFlyerSharePayload(imageUri, caption, 'Share property flyer', true),
+    {
+      title: 'Share property flyer',
+      failOnCancel: false,
+      activityItemSources: [
+        {
+          placeholderItem: { type: 'url', content: imageUri },
+          item: { default: { type: 'url', content: imageUri } },
+          dataTypeIdentifier: { default: 'public.jpeg' },
+        },
+        {
+          placeholderItem: { type: 'text', content: caption },
+          item: {
+            default: null,
+            'net.whatsapp.WhatsApp.ShareExtension': { type: 'text', content: caption },
+          },
+        },
+      ],
+    },
+  );
+});
+
 test('image-only flyer payload keeps the local JPEG URI and matching type metadata', () => {
   const payload = buildImageOnlySharePayload(
     'file:///var/mobile/Containers/Data/Application/quickprop/flyer.jpg',
@@ -48,26 +75,6 @@ test('image-only flyer payload keeps the local JPEG URI and matching type metada
     UTI: 'public.jpeg',
   });
   assert.equal('message' in payload.options, false);
-});
-
-test('iOS generic flyer sharing sends the image only, even when a caption was copied', async () => {
-  const calls = [];
-  await runGenericPropertyFlyerNativeShare('ios', {
-    shareImageOnly: async () => calls.push('image-only'),
-    shareWithCaption: async () => calls.push('image-and-caption'),
-  });
-
-  assert.deepEqual(calls, ['image-only']);
-});
-
-test('Android generic flyer sharing preserves the caption-capable handoff', async () => {
-  const calls = [];
-  await runGenericPropertyFlyerNativeShare('android', {
-    shareImageOnly: async () => calls.push('image-only'),
-    shareWithCaption: async () => calls.push('image-and-caption'),
-  });
-
-  assert.deepEqual(calls, ['image-and-caption']);
 });
 
 test('iOS social sharing opens the image chooser instead of a targeted link handoff', async () => {

@@ -7,10 +7,10 @@ import { shareProperty } from '@workspace/api-client-react';
 import {
   buildFlyerMessageSharePayload,
   buildExpoGoFlyerSharePayload,
+  buildIOSFlyerSharePayload,
   buildImageOnlySharePayload,
   isShareCancellation,
   prepareShareImage,
-  runGenericPropertyFlyerNativeShare,
   runNativeSocialShare,
   runPropertyFlyerShare,
 } from '@/utils/socialShareFlow';
@@ -491,15 +491,28 @@ export async function sharePropertyGeneric(
 
   const cardUri = await prepareShareImage(captureCard);
   if (isExpoGo) {
+    if (Platform.OS === 'ios') {
+      await Share.share(buildExpoGoFlyerSharePayload(
+        cardUri,
+        includeCaption ? caption : '',
+        dialogTitle,
+      ));
+      return;
+    }
     await shareImageWithSystemSheet(cardUri, dialogTitle);
     return;
   }
 
-  await runGenericPropertyFlyerNativeShare(Platform.OS, {
-    shareImageOnly: () => shareImageWithSystemSheet(cardUri, dialogTitle),
-    shareWithCaption: async () => {
-      try {
-        const { default: NativeShare } = await import('react-native-share');
+  try {
+    const { default: NativeShare } = await import('react-native-share');
+    if (Platform.OS === 'ios') {
+      await NativeShare.open(buildIOSFlyerSharePayload(
+        cardUri,
+        caption,
+        dialogTitle,
+        includeCaption,
+      ));
+    } else {
         await NativeShare.open({
           url: cardUri,
           type: 'image/jpeg',
@@ -508,14 +521,19 @@ export async function sharePropertyGeneric(
           useInternalStorage: true,
           ...(includeCaption ? { message: caption } : {}),
         });
-        return;
-      } catch (error: unknown) {
-        const message = error instanceof Error ? error.message.toLowerCase() : '';
-        if (message.includes('cancel') || message.includes('dismiss')) return;
-        if (!await Sharing.isAvailableAsync()) throw error;
-      }
-
+    }
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message.toLowerCase() : '';
+    if (message.includes('cancel') || message.includes('dismiss')) return;
+    if (!await Sharing.isAvailableAsync()) throw error;
+    if (Platform.OS === 'ios') {
+      await Share.share(buildExpoGoFlyerSharePayload(
+        cardUri,
+        includeCaption ? caption : '',
+        dialogTitle,
+      ));
+    } else {
       await shareImageWithSystemSheet(cardUri, dialogTitle);
-    },
-  });
+    }
+  }
 }

@@ -97,7 +97,7 @@ Standard property sharing should generate a branded flyer, with template choices
 
 **Why:** The user requested standardised flyers like their DBT Properties reference and explicitly replaced caption-based social posts with flyer-only sharing.
 
-**How to apply:** WhatsApp gets the flyer plus “For my full catalogue on QuickProp click this link” and the sharing agent's catalogue URL. Facebook, LinkedIn, TikTok and Instagram get the flyer only, with no caption or automatic browser composer. This supersedes the earlier link-only LinkedIn workaround. Keep the WhatsApp caption copied when an external app drops attachment text; do not promise platform-controlled caption prefilling or direct app handoff without device verification.
+**How to apply:** WhatsApp gets the flyer plus the sharing agent's catalogue caption. Facebook, LinkedIn, TikTok and Instagram get the flyer only, with no caption or automatic browser composer. This supersedes the earlier link-only LinkedIn workaround. On installed iOS, use per-destination share items so WhatsApp receives the caption while other share-sheet targets receive only the image. Expo Go's built-in share API cannot scope content per target; send both image and caption there, and verify the WhatsApp handoff on-device before claiming it is confirmed.
 
 Catalogue brochures should have one “Share PDF” action, not a separate WhatsApp button. The native share sheet sends the PDF with the dynamic agent-catalogue caption; copy the caption as a fallback in Expo Go.
 

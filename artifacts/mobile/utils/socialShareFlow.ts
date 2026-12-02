@@ -30,6 +30,37 @@ export function buildExpoGoFlyerSharePayload(
   };
 }
 
+export function buildIOSFlyerSharePayload(
+  imageUri: string,
+  caption: string,
+  title: string,
+  includeCaption: boolean,
+) {
+  const whatsappShareExtension = 'net.whatsapp.WhatsApp.ShareExtension';
+  return {
+    title,
+    failOnCancel: false,
+    activityItemSources: [
+      {
+        placeholderItem: { type: 'url' as const, content: imageUri },
+        item: {
+          default: { type: 'url' as const, content: imageUri },
+        },
+        dataTypeIdentifier: { default: 'public.jpeg' },
+      },
+      ...(includeCaption && caption
+        ? [{
+            placeholderItem: { type: 'text' as const, content: caption },
+            item: {
+              default: null,
+              [whatsappShareExtension]: { type: 'text' as const, content: caption },
+            },
+          }]
+        : []),
+    ],
+  };
+}
+
 export function buildImageOnlySharePayload(imageUri: string, dialogTitle: string) {
   return {
     uri: imageUri,
@@ -58,21 +89,6 @@ export async function runPropertyFlyerShare(
   }
   await actions.beforeNativeShare?.();
   await actions.shareNative(imageUri);
-}
-
-/** iOS social extensions work more reliably with the flyer file alone. */
-export async function runGenericPropertyFlyerNativeShare(
-  platform: string,
-  actions: {
-    shareImageOnly: () => Promise<unknown>;
-    shareWithCaption: () => Promise<unknown>;
-  },
-): Promise<void> {
-  if (platform === 'ios') {
-    await actions.shareImageOnly();
-    return;
-  }
-  await actions.shareWithCaption();
 }
 
 /** Wait for the real iOS Modal.onDismiss event, not a guessed animation delay. */
