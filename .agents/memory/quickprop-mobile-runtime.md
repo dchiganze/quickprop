@@ -152,3 +152,9 @@ Keep the iOS JSC setting used by the native project even though Expo Doctor flag
 **Why:** Removing the setting makes SDK 58's iOS static export assume Hermes, which conflicts with the native Podfile configured for JSC and fails the export.
 
 **How to apply:** Preserve the current iOS engine setting and `withNoHermes` plugin together unless deliberately migrating the iOS engine and native project; do not remove the field solely to silence Expo Doctor.
+
+When Sentry reports `new NativeEventEmitter()` with a `get PushNotificationIOS` frame on iOS, trace the notification-module import before changing keyboard code.
+
+**Why:** The frame identifies React Native's deprecated iOS push-notification bridge; if `PushNotificationManager` is absent, constructing its emitter throws. The app's notification startup import is the relevant path, while keyboard-controller was only a misleading candidate.
+
+**How to apply:** Confirm the installed Expo Notifications version against Expo's SDK compatibility check and inspect the matching native release. Do not disable iOS push as a workaround; respect the package registry's release-age protection if the expected patch is too new.
