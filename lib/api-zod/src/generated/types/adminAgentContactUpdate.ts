@@ -7,6 +7,11 @@
  */
 
 export interface AdminAgentContactUpdate {
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  name: string;
   /** @maxLength 254 */
   email: string;
   /**

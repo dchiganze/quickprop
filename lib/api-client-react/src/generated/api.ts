@@ -110,6 +110,9 @@ import type {
   DuplicateCheckResult,
   DuplicateReviewAction,
   EacAgencyOption,
+  EmailLoginStartInput,
+  EmailLoginStartResult,
+  EmailLoginVerifyInput,
   EnquiryInput,
   EnquiryResult,
   GetAgentContactsParams,
@@ -167,9 +170,6 @@ import type {
   PasswordResetResult,
   PasswordSetupCodeCompleteInput,
   PasswordSetupCodeRequestInput,
-  EmailLoginStartInput,
-  EmailLoginStartResult,
-  EmailLoginVerifyInput,
   PhoneLoginRateLimitError,
   PhoneLoginStartInput,
   PhoneLoginStartResult,
@@ -1078,39 +1078,147 @@ export const useVerifyPhoneLogin = <TError = ErrorType<void>,
       return useMutation(getVerifyPhoneLoginMutationOptions(options));
     }
 
-export const getStartEmailLoginUrl = () => `/api/auth/email/start`
+export const getStartEmailLoginUrl = () => {
+
+
+
+
+  return `/api/auth/email/start`
+}
 
 /**
  * @summary Send a one-time sign-in code to an eligible account email
  */
-export const startEmailLogin = async (
-  input: EmailLoginStartInput,
-  options?: RequestInit,
-): Promise<EmailLoginStartResult> => {
-  return customFetch<EmailLoginStartResult>(getStartEmailLoginUrl(), {
+export const startEmailLogin = async (emailLoginStartInput: EmailLoginStartInput, options?: RequestInit): Promise<EmailLoginStartResult> => {
+
+  return customFetch<EmailLoginStartResult>(getStartEmailLoginUrl(),
+  {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...options?.headers },
-    body: JSON.stringify(input),
-  });
-};
+    body: JSON.stringify(emailLoginStartInput)
+  }
+);}
 
-export const getVerifyEmailLoginUrl = () => `/api/auth/email/verify`
+
+
+
+
+export const getStartEmailLoginMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startEmailLogin>>, TError,{data: BodyType<EmailLoginStartInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof startEmailLogin>>, TError,{data: BodyType<EmailLoginStartInput>}, TContext> => {
+
+const mutationKey = ['startEmailLogin'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof startEmailLogin>>, {data: BodyType<EmailLoginStartInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  startEmailLogin(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type StartEmailLoginMutationResult = NonNullable<Awaited<ReturnType<typeof startEmailLogin>>>
+    export type StartEmailLoginMutationBody = BodyType<EmailLoginStartInput>
+    export type StartEmailLoginMutationError = ErrorType<void>
+
+    /**
+ * @summary Send a one-time sign-in code to an eligible account email
+ */
+export const useStartEmailLogin = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof startEmailLogin>>, TError,{data: BodyType<EmailLoginStartInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof startEmailLogin>>,
+        TError,
+        {data: BodyType<EmailLoginStartInput>},
+        TContext
+      > => {
+      return useMutation(getStartEmailLoginMutationOptions(options));
+    }
+
+export const getVerifyEmailLoginUrl = () => {
+
+
+
+
+  return `/api/auth/email/verify`
+}
 
 /**
  * @summary Verify an email sign-in code and issue a mobile session
  */
-export const verifyEmailLogin = async (
-  input: EmailLoginVerifyInput,
-  options?: RequestInit,
-): Promise<LoginResult> => {
-  return customFetch<LoginResult>(getVerifyEmailLoginUrl(), {
+export const verifyEmailLogin = async (emailLoginVerifyInput: EmailLoginVerifyInput, options?: RequestInit): Promise<LoginResult> => {
+
+  return customFetch<LoginResult>(getVerifyEmailLoginUrl(),
+  {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...options?.headers },
-    body: JSON.stringify(input),
-  });
-};
+    body: JSON.stringify(emailLoginVerifyInput)
+  }
+);}
+
+
+
+
+
+export const getVerifyEmailLoginMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof verifyEmailLogin>>, TError,{data: BodyType<EmailLoginVerifyInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof verifyEmailLogin>>, TError,{data: BodyType<EmailLoginVerifyInput>}, TContext> => {
+
+const mutationKey = ['verifyEmailLogin'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof verifyEmailLogin>>, {data: BodyType<EmailLoginVerifyInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  verifyEmailLogin(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type VerifyEmailLoginMutationResult = NonNullable<Awaited<ReturnType<typeof verifyEmailLogin>>>
+    export type VerifyEmailLoginMutationBody = BodyType<EmailLoginVerifyInput>
+    export type VerifyEmailLoginMutationError = ErrorType<void>
+
+    /**
+ * @summary Verify an email sign-in code and issue a mobile session
+ */
+export const useVerifyEmailLogin = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof verifyEmailLogin>>, TError,{data: BodyType<EmailLoginVerifyInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof verifyEmailLogin>>,
+        TError,
+        {data: BodyType<EmailLoginVerifyInput>},
+        TContext
+      > => {
+      return useMutation(getVerifyEmailLoginMutationOptions(options));
+    }
 
 export const getGetPasskeyRegistrationOptionsUrl = () => {
 
@@ -12759,7 +12867,7 @@ export const getUpdateAdminAgentContactUrl = (id: number,) => {
 }
 
 /**
- * @summary Update an agent's email and phone contact details
+ * @summary Update an agent's name and contact details
  */
 export const updateAdminAgentContact = async (id: number,
     adminAgentContactUpdate: AdminAgentContactUpdate, options?: RequestInit): Promise<AdminAgentContact> => {
@@ -12809,7 +12917,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateAdminAgentContactMutationError = ErrorType<void>
 
     /**
- * @summary Update an agent's email and phone contact details
+ * @summary Update an agent's name and contact details
  */
 export const useUpdateAdminAgentContact = <TError = ErrorType<void>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateAdminAgentContact>>, TError,{id: number;data: BodyType<AdminAgentContactUpdate>}, TContext>, request?: SecondParameter<typeof customFetch>}

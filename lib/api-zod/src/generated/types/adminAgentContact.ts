@@ -8,6 +8,7 @@
 
 export interface AdminAgentContact {
   id: number;
+  name: string;
   email: string;
   /** @nullable */
   phone: string | null;

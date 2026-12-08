@@ -2971,6 +2971,11 @@ export interface AdminAgent {
 }
 
 export interface AdminAgentContactUpdate {
+  /**
+     * @minLength 1
+     * @maxLength 120
+     */
+  name: string;
   /** @maxLength 254 */
   email: string;
   /**
@@ -2982,6 +2987,7 @@ export interface AdminAgentContactUpdate {
 
 export interface AdminAgentContact {
   id: number;
+  name: string;
   email: string;
   /** @nullable */
   phone: string | null;

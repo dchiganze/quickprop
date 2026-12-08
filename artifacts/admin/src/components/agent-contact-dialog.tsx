@@ -40,11 +40,13 @@ export function AgentContactDialog({
 }: AgentContactDialogProps) {
   const { toast } = useToast();
   const updateAgentContact = useUpdateAdminAgentContact();
+  const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
 
   useEffect(() => {
     if (!agent) return;
+    setName(agent.name);
     setEmail(agent.email);
     setPhone(agent.phone ?? '');
   }, [agent]);
@@ -56,12 +58,13 @@ export function AgentContactDialog({
     updateAgentContact.mutate({
       id: agent.id,
       data: {
+        name: name.trim(),
         email: email.trim().toLowerCase(),
         phone: phone.trim() || null,
       },
     }, {
       onSuccess: () => {
-        toast({ title: 'Agent contact details updated' });
+        toast({ title: 'Agent details updated' });
         onOpenChange(false);
         onSaved();
       },
@@ -81,12 +84,23 @@ export function AgentContactDialog({
     }}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Edit contact details</DialogTitle>
+          <DialogTitle>Edit agent details</DialogTitle>
           <DialogDescription>
-            Update {agent?.name}’s email and phone. Email is used to sign in; the phone number is used for app SMS codes.
+            Update the agent’s name, email, and phone. Email is used to sign in; the phone number is used for app SMS codes.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4">
+          <label className="block space-y-1.5">
+            <span className="text-sm font-medium">Name</span>
+            <Input
+              type="text"
+              autoComplete="name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              maxLength={120}
+              required
+            />
+          </label>
           <label className="block space-y-1.5">
             <span className="text-sm font-medium">Email</span>
             <Input
@@ -118,7 +132,7 @@ export function AgentContactDialog({
             </Button>
             <Button type="submit" disabled={updateAgentContact.isPending}>
               {updateAgentContact.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Save contact
+              Save changes
             </Button>
           </div>
         </form>

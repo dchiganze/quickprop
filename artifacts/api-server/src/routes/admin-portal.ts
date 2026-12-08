@@ -422,6 +422,11 @@ router.patch("/admin/agents/:id/contact", adminOnly, async (req, res): Promise<v
     return;
   }
 
+  const name = parsed.data.name.trim();
+  if (!name) {
+    res.status(400).json({ error: "Enter the agent's name." });
+    return;
+  }
   const email = parsed.data.email.trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     res.status(400).json({ error: "Enter a valid email address." });
@@ -468,12 +473,12 @@ router.patch("/admin/agents/:id/contact", adminOnly, async (req, res): Promise<v
     }
   }
 
-  let updated: { id: number; email: string; phone: string | null } | undefined;
+  let updated: { id: number; name: string; email: string; phone: string | null } | undefined;
   try {
     [updated] = await db.update(usersTable)
-      .set({ email, phone })
+      .set({ name, email, phone })
       .where(eq(usersTable.id, id))
-      .returning({ id: usersTable.id, email: usersTable.email, phone: usersTable.phone });
+      .returning({ id: usersTable.id, name: usersTable.name, email: usersTable.email, phone: usersTable.phone });
   } catch (error) {
     if (typeof error === "object" && error !== null && "code" in error && error.code === "23505") {
       res.status(409).json({ error: "That email is already linked to another account." });
@@ -488,7 +493,7 @@ router.patch("/admin/agents/:id/contact", adminOnly, async (req, res): Promise<v
   }
   const actor = await currentUser(req);
   try {
-    await logAudit("edited", "user", id, `Updated contact details for agent ${agent.name}`, actor?.id, actor?.name);
+    await logAudit("edited", "user", id, `Updated name and contact details for agent ${updated.name}`, actor?.id, actor?.name);
   } catch (error) {
     req.log.error({ err: error, agentId: id }, "Agent contact update audit logging failed");
   }

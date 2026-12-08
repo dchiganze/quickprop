@@ -228,28 +228,37 @@ export const VerifyPhoneLoginResponse = zod.object({
   "accessToken": zod.string().describe('Signed bearer token for native clients, valid for up to 30 days.')
 }))
 
+
 /**
  * @summary Send a one-time sign-in code to an eligible account email
  */
 export const startEmailLoginBodyEmailMax = 320;
 
+
+
 export const StartEmailLoginBody = zod.object({
-  "email": zod.string().email().max(startEmailLoginBodyEmailMax)
+  "email": zod.email().max(startEmailLoginBodyEmailMax)
 })
+
+
+
 
 export const StartEmailLoginResponse = zod.object({
   "message": zod.string(),
   "retryAfterSeconds": zod.number().min(1)
 })
 
+
 /**
  * @summary Verify an email sign-in code and issue a mobile session
  */
 export const verifyEmailLoginBodyEmailMax = 320;
+
 export const verifyEmailLoginBodyCodeRegExp = new RegExp('^\\d{8}$');
 
+
 export const VerifyEmailLoginBody = zod.object({
-  "email": zod.string().email().max(verifyEmailLoginBodyEmailMax),
+  "email": zod.email().max(verifyEmailLoginBodyEmailMax),
   "code": zod.string().regex(verifyEmailLoginBodyCodeRegExp)
 })
 
@@ -266,6 +275,7 @@ export const VerifyEmailLoginResponse = zod.object({
 }).and(zod.object({
   "accessToken": zod.string().describe('Signed bearer token for native clients, valid for up to 30 days.')
 }))
+
 
 export const GetPasskeyRegistrationOptionsResponse = zod.object({
   "challengeId": zod.string(),
@@ -6259,11 +6269,13 @@ export const GetAdminAgentsResponse = zod.array(GetAdminAgentsResponseItem)
 
 
 /**
- * @summary Update an agent's email and phone contact details
+ * @summary Update an agent's name and contact details
  */
 export const UpdateAdminAgentContactParams = zod.object({
   "id": zod.coerce.number()
 })
+
+export const updateAdminAgentContactBodyNameMax = 120;
 
 export const updateAdminAgentContactBodyEmailMax = 254;
 
@@ -6272,12 +6284,14 @@ export const updateAdminAgentContactBodyPhoneMax = 40;
 
 
 export const UpdateAdminAgentContactBody = zod.object({
+  "name": zod.string().min(1).max(updateAdminAgentContactBodyNameMax),
   "email": zod.string().max(updateAdminAgentContactBodyEmailMax),
   "phone": zod.string().max(updateAdminAgentContactBodyPhoneMax).nullable()
 })
 
 export const UpdateAdminAgentContactResponse = zod.object({
   "id": zod.number(),
+  "name": zod.string(),
   "email": zod.string(),
   "phone": zod.string().nullable()
 })

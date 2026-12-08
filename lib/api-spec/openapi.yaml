@@ -2764,7 +2764,7 @@ paths:
     patch:
       operationId: updateAdminAgentContact
       tags: [admin-portal]
-      summary: Update an agent's email and phone contact details
+      summary: Update an agent's name and contact details
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer } }
       requestBody:
@@ -5570,15 +5570,17 @@ components:
         openLeads: { type: integer }
     AdminAgentContactUpdate:
       type: object
-      required: [email, phone]
+      required: [name, email, phone]
       properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
         email: { type: string, maxLength: 254 }
         phone: { type: ["string", "null"], maxLength: 40 }
     AdminAgentContact:
       type: object
-      required: [id, email, phone]
+      required: [id, name, email, phone]
       properties:
         id: { type: integer }
+        name: { type: string }
         email: { type: string }
         phone: { type: ["string", "null"] }
     AdminAgenciesResponse:
