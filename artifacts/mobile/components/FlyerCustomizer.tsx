@@ -197,7 +197,7 @@ export function FlyerCustomizer({
               value={summaryOverride ?? property.description ?? ''}
               onChangeText={onSummaryChange}
               multiline
-              maxLength={220}
+              maxLength={1000}
               textAlignVertical="top"
               accessibilityLabel="Editable flyer description"
               testID="flyer-copy-input"

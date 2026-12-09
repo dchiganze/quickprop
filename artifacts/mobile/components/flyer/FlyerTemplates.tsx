@@ -1,9 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { StyleSheet, Text, View, type StyleProp, type ImageStyle } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { Property } from '@/types';
 import {
-  FALLBACK_FLYER_COLOR, flyerFeatures, flyerLocation, flyerPrice, flyerStats, flyerSummary, readableOn, safeColor,
+  FALLBACK_FLYER_COLOR, flyerCopyFontSize, flyerFeatures, flyerLocation, flyerPrice, flyerStats, flyerSummary, readableOn, safeColor,
   type FlyerSettings,
 } from '@/utils/propertyFlyer';
 
@@ -108,6 +108,7 @@ function StatIcon({
 }
 
 export function EditorialTemplate(p: TemplateProps) {
+  const [summaryArea, setSummaryArea] = useState({ width: 0, height: 0 });
   const { settings: s, property } = p;
   const c = safeColor(s.primaryColor);
   const designStyle = s.designStyle ?? 'editorial';
@@ -120,9 +121,13 @@ export function EditorialTemplate(p: TemplateProps) {
   const heroHeight = bold ? 190 : minimal ? 154 : 172;
   const on = readableOn(c);
   const features = flyerFeatures(property, 6);
-  const summary = p.summaryOverride == null
-    ? flyerSummary(property, 150)
-    : p.summaryOverride.replace(/\s+/g, " ").trim().slice(0, 220);
+  const summary = (p.summaryOverride ?? property.description ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const summaryFontSize = flyerCopyFontSize(summary, summaryArea.width, summaryArea.height);
+  const hasExtraPhotos = p.extras.length > 0;
+  const descriptionFlex = summary.length < 220 ? 0.95 : summary.length > 500 ? 1.35 : 1.1;
+  const photoFlex = summary.length < 220 ? 1.2 : summary.length > 500 ? 0.8 : 1;
   const stats = flyerStats(property);
   const iconPrimary = contrastingBrandColor(s.logoColors?.[0] ?? s.primaryColor, FALLBACK_FLYER_COLOR);
   const iconAccent = contrastingBrandColor(s.logoColors?.[1] ?? iconPrimary, iconPrimary);
@@ -183,12 +188,24 @@ export function EditorialTemplate(p: TemplateProps) {
           ))}
         </View>
       )}
-      <View style={{ flexDirection: 'row', paddingHorizontal: 14, gap: 8, flex: 1, minHeight: 0 }}>
-        <View style={{ flex: 1.1, minWidth: 0 }}>
+      <View style={{ flexDirection: 'row', paddingHorizontal: 14, gap: hasExtraPhotos ? 8 : 0, flex: 1, minHeight: 0 }}>
+        <View style={{ flex: hasExtraPhotos ? descriptionFlex : 1, minWidth: 0, minHeight: 0 }}>
           <View style={{ marginBottom: 1.2 }}>
             <ContactLine s={s} color={ink} />
           </View>
-          {!!summary && <Text style={{ fontSize: 7.2, lineHeight: 8.5, color: subduedInk }} numberOfLines={5}>{summary}</Text>}
+          {!!summary && (
+            <View
+              style={{ flex: 1, minHeight: 0 }}
+              onLayout={event => {
+                const { width, height } = event.nativeEvent.layout;
+                if (width !== summaryArea.width || height !== summaryArea.height) setSummaryArea({ width, height });
+              }}
+            >
+              <Text style={{ flex: 1, flexShrink: 1, fontSize: summaryFontSize, lineHeight: summaryFontSize * 1.24, color: subduedInk }}>
+                {summary}
+              </Text>
+            </View>
+          )}
           {features.length > 0 && (
             <View style={[st.featBox, { borderColor: c, padding: 4, marginTop: 3 }]}>
               <Text style={{ color: c, fontSize: 6.8, fontWeight: '900', letterSpacing: 1, marginBottom: 1 }}>PROPERTY FEATURES</Text>
@@ -198,13 +215,15 @@ export function EditorialTemplate(p: TemplateProps) {
             </View>
           )}
         </View>
-        <View style={{ flex: 1, minWidth: 0, minHeight: 0, gap: 4 }}>
-          {p.extras.slice(0, 3).map(u => (
-            <View key={u} style={{ flex: 1, minHeight: 0, borderRadius: 3, overflow: 'hidden', borderWidth: 1.5, borderColor: c }}>
-              {p.pic(u, { width: '100%', height: '100%' })}
-            </View>
-          ))}
-        </View>
+        {hasExtraPhotos && (
+          <View style={{ flex: photoFlex, minWidth: 0, minHeight: 0, gap: 4 }}>
+            {p.extras.slice(0, 3).map(u => (
+              <View key={u} style={{ flex: 1, minHeight: 0, borderRadius: 3, overflow: 'hidden', borderWidth: 1.5, borderColor: c }}>
+                {p.pic(u, { width: '100%', height: '100%' })}
+              </View>
+            ))}
+          </View>
+        )}
       </View>
       <View style={[st.footer, { backgroundColor: c }]}>
         <Text style={{ color: on, fontSize: 8, fontWeight: '700', letterSpacing: 0.3 }}>Powered by quickprop.co.zw</Text>

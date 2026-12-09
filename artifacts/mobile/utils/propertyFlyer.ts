@@ -163,3 +163,46 @@ export function flyerSummary(p: Property, max = 220): string {
   const d = (p.description ?? '').replace(/\s+/g, ' ').trim();
   return d.length > max ? `${d.slice(0, max - 1).trim()}...` : d;
 }
+
+/**
+ * Picks the largest readable size that should fit a flyer description into its
+ * measured column. This is only used by the standard editorial flyer; uploaded
+ * templates retain their existing summary treatment.
+ */
+export function flyerCopyFontSize(
+  copy: string,
+  width: number,
+  height: number,
+  minSize = 5,
+  maxSize = 10.5,
+): number {
+  if (!copy || width <= 0 || height <= 0) return 7.2;
+
+  const linesAt = (fontSize: number) => {
+    const lineWidth = width / (fontSize * 0.5);
+    let lines = 1;
+    let currentWidth = 0;
+    for (const paragraph of copy.split(/\r?\n/)) {
+      if (currentWidth > 0) {
+        lines += 1;
+        currentWidth = 0;
+      }
+      const words = paragraph.split(/(\s+)/).filter(Boolean);
+      for (const word of words) {
+        const wordWidth = [...word].length;
+        if (currentWidth > 0 && currentWidth + wordWidth > lineWidth) {
+          lines += 1;
+          currentWidth = 0;
+        }
+        currentWidth += wordWidth;
+      }
+    }
+    return lines;
+  };
+
+  for (let size = maxSize; size >= minSize; size -= 0.25) {
+    const lineHeight = size * 1.24;
+    if (linesAt(size) * lineHeight <= height) return Math.round(size * 100) / 100;
+  }
+  return minSize;
+}
