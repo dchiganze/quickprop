@@ -252,6 +252,7 @@ export * from './propertyAlertUpdatePowerPreference';
 export * from './propertyAlertUpdateTransactionType';
 export * from './propertyAlertUpdateWaterPreference';
 export * from './propertyFlyerCopy';
+export * from './propertyFlyerProfile';
 export * from './propertyInput';
 export * from './propertyMatch';
 export * from './propertyModerationInput';

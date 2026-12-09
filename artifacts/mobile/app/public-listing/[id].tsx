@@ -12,7 +12,12 @@ import { useLocalSearchParams, router } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { getGetPublicPropertyQueryKey, useGetPublicProperty } from '@workspace/api-client-react';
+import {
+  getGetAgencyPropertiesQueryKey,
+  getGetPublicPropertyQueryKey,
+  useGetAgencyProperties,
+  useGetPublicProperty,
+} from '@workspace/api-client-react';
 import { ListingImage } from '@/components/ListingImage';
 import { useColors } from '@/hooks/useColors';
 import { useAuth } from '@/contexts/AuthContext';
@@ -35,6 +40,14 @@ export default function PublicListingDetailScreen() {
     query: {
       enabled: Boolean(propertyId),
       queryKey: getGetPublicPropertyQueryKey(propertyId ?? ''),
+    },
+  });
+  const canUseStaffFlyer = !!user
+    && ['agent', 'senior_agent', 'principal'].includes(user.role);
+  const agencyListingsQuery = useGetAgencyProperties({
+    query: {
+      enabled: canUseStaffFlyer && Boolean(propertyId),
+      queryKey: [...getGetAgencyPropertiesQueryKey(), user?.id],
     },
   });
   const [cachedPropertyRecord, setCachedPropertyRecord] = useState<{
@@ -83,6 +96,12 @@ export default function PublicListingDetailScreen() {
     description: cachedProperty.description,
     features: cachedProperty.features,
   } : undefined);
+  const canCreateFlyer = !!user
+    && canUseStaffFlyer
+    && listingQuery.data?.property.id != null
+    && agencyListingsQuery.data?.properties.some(
+      (agencyProperty) => agencyProperty.id === listingQuery.data?.property.id,
+    );
   const photos = property?.photos.length
     ? property.photos
     : property?.coverImage ? [property.coverImage] : [];
@@ -221,6 +240,24 @@ export default function PublicListingDetailScreen() {
               </View>
             </View>
           )}
+
+          {canCreateFlyer && (
+            <TouchableOpacity
+              onPress={() => router.push({
+                pathname: '/flyer-share/[id]',
+                params: { id: String(listingQuery.data!.property.id) },
+              })}
+              style={[styles.createFlyerButton, { backgroundColor: colors.primary }]}
+              accessibilityRole="button"
+              accessibilityLabel="Create flyer for this listing"
+              testID="create-listing-agent-flyer"
+            >
+              <Ionicons name="image-outline" size={19} color={colors.primaryForeground} />
+              <Text style={[styles.backToListingsText, { color: colors.primaryForeground }]}>
+                Create listing agent flyer
+              </Text>
+            </TouchableOpacity>
+          )}
         </View>
       </ScrollView>
     </View>
@@ -234,6 +271,16 @@ const styles = StyleSheet.create({
   errorTitle: { fontSize: 19, fontWeight: '700', marginTop: 6 },
   errorDescription: { fontSize: 14, textAlign: 'center', lineHeight: 20 },
   backToListings: { marginTop: 10, paddingVertical: 12, paddingHorizontal: 22, borderRadius: 12 },
+  createFlyerButton: {
+    minHeight: 48,
+    marginTop: 22,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 9,
+  },
   backToListingsText: { color: '#FFF', fontSize: 15, fontWeight: '700' },
   header: {
     flexDirection: 'row',

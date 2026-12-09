@@ -5,6 +5,7 @@ import { agencySettingsTable, branchesTable, businessAgenciesTable, db, document
 import { currentUser } from "./auth";
 import { getActiveAgencyBranchIdsForUser } from "../lib/office-inventory-scope";
 import { resolveUploadContentType } from "../lib/upload-content-type";
+import { canReadSharedFlyerTemplate, isOwnUploadedFlyerTemplatePath } from "../lib/profile-avatar";
 
 const router: IRouter = Router();
 const SIDECAR = "http://127.0.0.1:1106";
@@ -111,6 +112,33 @@ async function canReadStoredMedia(req: Request, objectName: string): Promise<boo
   const user = await currentUser(req);
   if (!user) return false;
   if (objectName.startsWith(`uploads/${user.id}/`)) return true;
+  if (
+    objectName.startsWith("uploads/")
+    && !objectName.startsWith(`uploads/${user.id}/`)
+    && user.status === "active"
+    && ["agent", "senior_agent", "principal", "admin", "administrator", "quickprop_admin"].includes(user.role)
+  ) {
+    const [templateOwner] = await db.select({
+      id: usersTable.id,
+      branchId: usersTable.branchId,
+      role: usersTable.role,
+      flyerTemplatePath: usersTable.flyerTemplatePath,
+    }).from(usersTable).where(and(
+      eq(usersTable.status, "active"),
+      like(usersTable.flyerTemplatePath, `%/objects/${objectName}`),
+    )).limit(1);
+    if (templateOwner && isOwnUploadedFlyerTemplatePath(templateOwner.flyerTemplatePath ?? "", templateOwner.id)) {
+      const agencyBranchIds = await getActiveAgencyBranchIdsForUser(user.branchId);
+      if (canReadSharedFlyerTemplate({
+        requesterId: user.id,
+        requesterRole: user.role,
+        templateOwnerId: templateOwner.id,
+        templateOwnerRole: templateOwner.role,
+        templateOwnerBranchId: templateOwner.branchId,
+        activeAgencyBranchIds: agencyBranchIds,
+      })) return true;
+    }
+  }
   if (
     user.status === "active" &&
     ["agent", "senior_agent", "principal"].includes(user.role)

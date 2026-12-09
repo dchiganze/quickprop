@@ -7,11 +7,16 @@ import {
   useGetCurrentUserFlyerTemplate,
   useGetStoredMediaUrl,
 } from '@workspace/api-client-react';
+import type { PropertyFlyerProfile } from '@workspace/api-client-react';
 import type { Property, User } from '@/types';
 import { buildDefaultFlyerSettings, mergeFlyerSettings, type FlyerSettings } from '@/utils/propertyFlyer';
 import { getStoredMediaObjectPath } from '@/utils/listingPhoto';
 
-export function useFlyerSettings(property: Property | undefined, user: User | null) {
+export function useFlyerSettings(
+  property: Property | undefined,
+  user: User | null,
+  assignedAgent?: PropertyFlyerProfile,
+) {
   const agency = useGetAdminAgencySettings({ query: {
     queryKey: [...getGetAdminAgencySettingsQueryKey(), user?.id],
     enabled: !!user,
@@ -21,29 +26,43 @@ export function useFlyerSettings(property: Property | undefined, user: User | nu
   const flyerTemplate = useGetCurrentUserFlyerTemplate({
     query: {
       queryKey: [...getGetCurrentUserFlyerTemplateQueryKey(), user?.id],
-      enabled: !!user && ['agent', 'senior_agent', 'principal'].includes(user.role),
+      enabled: !assignedAgent && !!user && ['agent', 'senior_agent', 'principal'].includes(user.role),
       staleTime: 5 * 60 * 1000,
       retry: 1,
     },
   });
-  const templatePath = flyerTemplate.data?.templatePath ?? null;
+  const templatePath = assignedAgent
+    ? assignedAgent.templatePath
+    : flyerTemplate.data?.templatePath ?? null;
   const templateObjectPath = templatePath ? getStoredMediaObjectPath(templatePath) : undefined;
   const templateMedia = useGetStoredMediaUrl(
     { objectPath: templateObjectPath ?? '' },
     {
       query: {
-        queryKey: ['agent-flyer-template-media', user?.id, templateObjectPath],
+        queryKey: ['agent-flyer-template-media', assignedAgent?.agentId ?? user?.id, templateObjectPath],
         enabled: Boolean(templateObjectPath && user?.id),
         staleTime: 10 * 60 * 1000,
         retry: 1,
       },
     },
   );
-  const key = property && user ? `quickprop.flyer.v1:${user.id}:${property.id}` : null;
+  const key = property && user
+    ? assignedAgent && String(assignedAgent.agentId) !== user.id
+      ? `quickprop.flyer.v1:${user.id}:${assignedAgent.agentId}:${property.id}`
+      : `quickprop.flyer.v1:${user.id}:${property.id}`
+    : null;
+  const flyerUser = user && assignedAgent
+    ? {
+      ...user,
+      name: assignedAgent.name,
+      phone: assignedAgent.phone ?? '',
+      agency: assignedAgent.agencyName ?? user.agency,
+    }
+    : user;
   const defaults = useMemo<FlyerSettings | null>(
-    () => (property ? buildDefaultFlyerSettings(property, user, agency.data) : null),
+    () => (property ? buildDefaultFlyerSettings(property, flyerUser, agency.data) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [property?.id, property?.title, property?.type, property?.propertyType, user?.id, user?.name, user?.phone, user?.agency, agency.data],
+    [property?.id, property?.title, property?.type, property?.propertyType, flyerUser?.id, flyerUser?.name, flyerUser?.phone, flyerUser?.agency, agency.data],
   );
   const empty = useMemo<FlyerSettings>(() => ({
     template: 'editorial', agencyName: '', logoUrl: '', primaryColor: '#1A3C6E',
@@ -99,7 +118,7 @@ export function useFlyerSettings(property: Property | undefined, user: User | nu
   const loading = !!key && (
     hydratedKey !== key
     || (agency.isLoading && !agency.data)
-    || flyerTemplate.isLoading
+    || (!assignedAgent && flyerTemplate.isLoading)
     || Boolean(templateObjectPath && templateMedia.isLoading)
   );
   const error = storageError

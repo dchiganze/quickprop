@@ -20,12 +20,14 @@ import * as FileSystem from 'expo-file-system/legacy';
 import {
   getGetCurrentUserFlyerTemplateQueryKey,
   getGetPropertyQueryKey,
+  getGetPropertyFlyerProfileQueryKey,
   getStoredMediaUrl,
   useUpdateCurrentUserFlyerTemplate,
+  useGetPropertyFlyerProfile,
   useGeneratePropertyAIFlyer,
   useGetProperty,
 } from '@workspace/api-client-react';
-import type { PropertyAIFlyerResult } from '@workspace/api-client-react';
+import type { PropertyAIFlyerResult, PropertyFlyerProfile } from '@workspace/api-client-react';
 import { getAIFlyerErrorMessage } from '@/lib/ai-flyer-errors';
 import { useAuth } from '@/contexts/AuthContext';
 import { uploadOneMedia, useData, toMobileProperty } from '@/contexts/DataContext';
@@ -106,10 +108,20 @@ export default function FlyerShareScreen() {
       retry: false,
     },
   });
+  const flyerProfileQuery = useGetPropertyFlyerProfile(remoteId, {
+    query: {
+      queryKey: getGetPropertyFlyerProfileQueryKey(remoteId),
+      enabled: remoteId > 0 && Boolean(user),
+      retry: false,
+    },
+  });
+  const flyerProfile: PropertyFlyerProfile | undefined = flyerProfileQuery.data;
   const property: Property | undefined = localProperty
     ?? (propertyQuery.data ? toMobileProperty(propertyQuery.data) : undefined);
-  const flyer = useFlyerSettings(property, user);
-  const canManageFlyerTemplate = !!user && ['agent', 'senior_agent', 'principal'].includes(user.role);
+  const flyer = useFlyerSettings(property, user, flyerProfile);
+  const canManageFlyerTemplate = !!user
+    && ['agent', 'senior_agent', 'principal'].includes(user.role)
+    && (!flyerProfile || String(flyerProfile.agentId) === user.id);
   const updateFlyerTemplate = useUpdateCurrentUserFlyerTemplate();
   const generateAIFlyer = useGeneratePropertyAIFlyer();
   const flyerRef = useRef<PropertyFlyerHandle>(null);
@@ -124,6 +136,7 @@ export default function FlyerShareScreen() {
 
   const listingStatus = property?.pendingStatus ?? property?.status;
   const aiAvailable = remoteId > 0
+    && Boolean(flyerProfile)
     && property?.syncStatus !== 'queued'
     && property?.syncStatus !== 'conflict'
     && (listingStatus === 'published' || listingStatus === 'draft');
@@ -205,6 +218,14 @@ export default function FlyerShareScreen() {
 
       const saved = await updateFlyerTemplate.mutateAsync({ data: { templatePath } });
       queryClient.setQueryData([...getGetCurrentUserFlyerTemplateQueryKey(), user.id], saved);
+      if (remoteId > 0 && String(flyerProfile?.agentId) === user.id) {
+        queryClient.setQueryData(
+          getGetPropertyFlyerProfileQueryKey(remoteId),
+          (current: PropertyFlyerProfile | undefined) => current
+            ? { ...current, templatePath: saved.templatePath }
+            : current,
+        );
+      }
       templateSaved = true;
 
       if (!saved.templatePath) throw new Error('The saved template image path could not be loaded.');
@@ -269,7 +290,11 @@ export default function FlyerShareScreen() {
           ?? Promise.reject(new Error('Unable to prepare the flyer image.')),
         'Share property flyer',
         true,
-        buildPropertyFlyerCaption(user?.id, user?.name, user?.agency),
+        buildPropertyFlyerCaption(
+          String(flyerProfile?.agentId ?? user?.id ?? ''),
+          flyerProfile?.name ?? user?.name,
+          flyerProfile?.agencyName ?? user?.agency,
+        ),
       );
       router.back();
     } catch (error) {
@@ -281,6 +306,29 @@ export default function FlyerShareScreen() {
       setSharing(false);
     }
   };
+
+  if (remoteId > 0 && user && flyerProfileQuery.isLoading) {
+    return (
+      <View style={[styles.centered, { backgroundColor: colors.background }]}>
+        <ActivityIndicator size="large" color={colors.primary} />
+      </View>
+    );
+  }
+
+  if (remoteId > 0 && user && (flyerProfileQuery.isError || !flyerProfile)) {
+    return (
+      <View style={[styles.centered, { backgroundColor: colors.background, padding: 24 }]}>
+        <Ionicons name="home-outline" size={38} color={colors.mutedForeground} />
+        <Text style={[styles.emptyTitle, { color: colors.foreground }]}>Flyer unavailable</Text>
+        <Text style={[styles.choiceDetail, { color: colors.mutedForeground, textAlign: 'center' }]}>
+          This listing’s flyer can only be created by its assigned agent or an active staff member in the same agency.
+        </Text>
+        <Pressable onPress={() => router.back()} style={[styles.primaryButton, { backgroundColor: colors.primary }]}>
+          <Text style={[styles.primaryButtonText, { color: colors.primaryForeground }]}>Back to listing</Text>
+        </Pressable>
+      </View>
+    );
+  }
 
   if (!property && propertyQuery.isLoading) {
     return (
@@ -364,10 +412,12 @@ export default function FlyerShareScreen() {
             detail={savingTemplate
               ? 'Uploading and saving your template…'
               : flyer.templateBackgroundUri
-                ? 'Apply your saved template image to this listing.'
-                : 'Upload an image here. It will be saved to Profile for future flyers.'}
+                ? 'Apply the assigned listing agent’s saved template.'
+                : canManageFlyerTemplate
+                  ? 'Upload an image here. It will be saved to Profile for future flyers.'
+                  : 'The assigned listing agent has not saved a template.'}
             icon="image-outline"
-            disabled={!canManageFlyerTemplate || savingTemplate}
+            disabled={(!flyer.templateBackgroundUri && !canManageFlyerTemplate) || savingTemplate}
             onPress={() => {
               if (flyer.templateBackgroundUri) chooseMode('template');
               else void handleFlyerTemplateUpload();

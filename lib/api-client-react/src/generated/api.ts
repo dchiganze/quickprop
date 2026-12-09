@@ -186,6 +186,7 @@ import type {
   PropertyAlertStatusInput,
   PropertyAlertUpdate,
   PropertyFlyerCopy,
+  PropertyFlyerProfile,
   PropertyInput,
   PropertyMatch,
   PropertyModerationInput,
@@ -3676,6 +3677,83 @@ export const useGeneratePropertyFlyerCopy = <TError = ErrorType<void>,
       > => {
       return useMutation(getGeneratePropertyFlyerCopyMutationOptions(options));
     }
+
+export const getGetPropertyFlyerProfileUrl = (id: number,) => {
+
+
+
+
+  return `/api/properties/${id}/flyer-profile`
+}
+
+/**
+ * @summary Get the assigned agent's flyer details for an accessible listing
+ */
+export const getPropertyFlyerProfile = async (id: number, options?: RequestInit): Promise<PropertyFlyerProfile> => {
+
+  return customFetch<PropertyFlyerProfile>(getGetPropertyFlyerProfileUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPropertyFlyerProfileQueryKey = (id: number,) => {
+    return [
+    `/api/properties/${id}/flyer-profile`
+    ] as const;
+    }
+
+
+export const getGetPropertyFlyerProfileQueryOptions = <TData = Awaited<ReturnType<typeof getPropertyFlyerProfile>>, TError = ErrorType<void>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPropertyFlyerProfile>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPropertyFlyerProfileQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPropertyFlyerProfile>>> = ({ signal }) => getPropertyFlyerProfile(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: id !== null && id !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPropertyFlyerProfile>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetPropertyFlyerProfileQueryResult = NonNullable<Awaited<ReturnType<typeof getPropertyFlyerProfile>>>
+export type GetPropertyFlyerProfileQueryError = ErrorType<void>
+
+
+/**
+ * @summary Get the assigned agent's flyer details for an accessible listing
+ */
+
+export function useGetPropertyFlyerProfile<TData = Awaited<ReturnType<typeof getPropertyFlyerProfile>>, TError = ErrorType<void>>(
+ id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPropertyFlyerProfile>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetPropertyFlyerProfileQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
 
 export const getGeneratePropertyAIFlyerUrl = (id: number,) => {
 

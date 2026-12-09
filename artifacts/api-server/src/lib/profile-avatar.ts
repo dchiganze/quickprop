@@ -28,3 +28,18 @@ export function isOwnUploadedFlyerTemplatePath(value: string, userId: number): b
   const match = value.match(AGENT_FLYER_TEMPLATE_PATH);
   return Boolean(match && Number(match[1]) === userId);
 }
+
+export function canReadSharedFlyerTemplate(input: {
+  requesterId: number;
+  requesterRole: string;
+  templateOwnerId: number;
+  templateOwnerRole: string;
+  templateOwnerBranchId: number | null;
+  activeAgencyBranchIds: number[] | undefined;
+}): boolean {
+  return input.requesterId !== input.templateOwnerId
+    && ["agent", "senior_agent", "principal", "admin", "administrator", "quickprop_admin"].includes(input.requesterRole)
+    && ["agent", "senior_agent", "principal"].includes(input.templateOwnerRole)
+    && input.templateOwnerBranchId != null
+    && input.activeAgencyBranchIds?.includes(input.templateOwnerBranchId) === true;
+}

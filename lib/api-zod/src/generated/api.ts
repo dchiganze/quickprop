@@ -1402,6 +1402,22 @@ export const GeneratePropertyFlyerCopyResponse = zod.object({
 
 
 /**
+ * @summary Get the assigned agent's flyer details for an accessible listing
+ */
+export const GetPropertyFlyerProfileParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const GetPropertyFlyerProfileResponse = zod.object({
+  "agentId": zod.number(),
+  "name": zod.string(),
+  "phone": zod.string().nullable(),
+  "agencyName": zod.string().nullable(),
+  "templatePath": zod.string().nullable()
+})
+
+
+/**
  * @summary Generate a safe flyer design recipe and factual copy for a published listing
  */
 export const GeneratePropertyAIFlyerParams = zod.object({

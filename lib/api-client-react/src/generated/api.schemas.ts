@@ -1191,6 +1191,17 @@ export interface PropertyFlyerCopy {
   copy: string;
 }
 
+export interface PropertyFlyerProfile {
+  agentId: number;
+  name: string;
+  /** @nullable */
+  phone: string | null;
+  /** @nullable */
+  agencyName: string | null;
+  /** @nullable */
+  templatePath: string | null;
+}
+
 export interface PropertyAIFlyerRequest {
   /**
      * @minLength 3

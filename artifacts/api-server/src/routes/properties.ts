@@ -39,6 +39,7 @@ import {
   SharePropertyResponse,
   GenerateBrochureResponse,
   GeneratePropertyFlyerCopyResponse,
+  GetPropertyFlyerProfileResponse,
   GeneratePropertyAIFlyerBody,
   GeneratePropertyAIFlyerResponse,
   CreateOfflinePropertySnapshotBody,
@@ -123,11 +124,28 @@ async function canReadAgencyDraft(
   property: typeof propertiesTable.$inferSelect,
 ): Promise<boolean> {
   if (!user || !isDraftPropertyState(property.status, property.pipelineStage)) return false;
+  return canReadAgencyListing(user, property);
+}
+
+async function canReadAgencyListing(
+  user: Awaited<ReturnType<typeof currentUser>>,
+  property: typeof propertiesTable.$inferSelect,
+): Promise<boolean> {
+  if (!user) return false;
+  if (property.agentId === user.id) return true;
   const activeAgencyBranchIds = await getActiveAgencyBranchIdsForUser(user.branchId);
+  let propertyBranchId = property.branchId;
+  if (propertyBranchId == null && property.agentId != null) {
+    const [assignedAgent] = await db.select({ branchId: usersTable.branchId })
+      .from(usersTable)
+      .where(eq(usersTable.id, property.agentId))
+      .limit(1);
+    propertyBranchId = assignedAgent?.branchId ?? null;
+  }
   return canViewAgencyDraftProperty(
     user.role,
     user.branchId,
-    property.branchId,
+    propertyBranchId,
     activeAgencyBranchIds,
   );
 }
@@ -535,13 +553,14 @@ router.get("/properties/:id", async (req, res): Promise<void> => {
     res.status(404).json({ error: "Property not found" });
     return;
   }
-  if (
-    (user?.role === "agent" || user?.role === "senior_agent")
-    && row.agentId !== user.id
-    && !await canReadAgencyDraft(user, row)
-  ) {
-    res.status(404).json({ error: "Property not found" });
-    return;
+  if ((user?.role === "agent" || user?.role === "senior_agent") && row.agentId !== user.id) {
+    const canReadSharedProperty = isDraftPropertyState(row.status, row.pipelineStage)
+      ? await canReadAgencyDraft(user, row)
+      : isPublicProperty(row) && await canReadAgencyListing(user, row);
+    if (!canReadSharedProperty) {
+      res.status(404).json({ error: "Property not found" });
+      return;
+    }
   }
   res.json(GetPropertyResponse.parse(jsonify(row)));
 });
@@ -1009,6 +1028,57 @@ router.post("/properties/:id/flyer-copy", async (req, res): Promise<void> => {
     logger.error({ error, propertyId: id, userId: user?.id }, "Flyer copy generation failed");
     res.status(503).json({ error: "AI flyer copy is temporarily unavailable. Please try again." });
   }
+});
+
+router.get("/properties/:id/flyer-profile", async (req, res): Promise<void> => {
+  const id = parseId(req);
+  const user = await currentUser(req);
+  if (!user) {
+    res.status(401).json({ error: "Sign in to view flyer details." });
+    return;
+  }
+
+  const [property] = await db.select().from(propertiesTable).where(eq(propertiesTable.id, id));
+  if (
+    !property
+    || (!isPublicProperty(property) && !isDraftPropertyState(property.status, property.pipelineStage))
+    || !await canReadAgencyListing(user, property)
+    || property.agentId == null
+  ) {
+    res.status(404).json({ error: "Listing or assigned agent not found." });
+    return;
+  }
+
+  const [agent] = await db.select({
+    id: usersTable.id,
+    name: usersTable.name,
+    phone: usersTable.phone,
+    agencyName: businessAgenciesTable.name,
+    branchId: usersTable.branchId,
+    role: usersTable.role,
+    status: usersTable.status,
+    flyerTemplatePath: usersTable.flyerTemplatePath,
+  }).from(usersTable)
+    .leftJoin(branchesTable, eq(branchesTable.id, usersTable.branchId))
+    .leftJoin(businessAgenciesTable, eq(businessAgenciesTable.id, branchesTable.agencyId))
+    .where(eq(usersTable.id, property.agentId))
+    .limit(1);
+  if (
+    !agent
+    || agent.status !== "active"
+    || !["agent", "senior_agent", "principal"].includes(agent.role)
+  ) {
+    res.status(404).json({ error: "Listing or assigned agent not found." });
+    return;
+  }
+
+  res.json(GetPropertyFlyerProfileResponse.parse({
+    agentId: agent.id,
+    name: agent.name,
+    phone: agent.phone ?? null,
+    agencyName: agent.agencyName ?? null,
+    templatePath: agent.flyerTemplatePath ?? null,
+  }));
 });
 
 router.post("/properties/:id/ai-flyer", async (req, res): Promise<void> => {
