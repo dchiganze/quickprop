@@ -715,3 +715,17 @@ mtime_ms = 1795853596883
 storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:cf900b3f-04ce-456b-888c-760ecb412036/c4744328-642c-4a52-89e8-3beae017010c/32546aeb-d941-446e-8381-4598a153df48"
 storage_version_token = "1795853600811622"
 content_type = "image/png"
+
+[[outputs]]
+id = "wEQ44V8EDCSyRwQXhE6g8"
+uri = "file://attached_assets/expo-go-workspace-api.png"
+type = "image"
+title = "Refreshed Expo Go QR"
+description = "Scan this QR in Expo Go to load the refreshed preview connected to the workspace API."
+logical_id = "f5d87fdf-bd89-4a0a-8543-6f47a3ffc3ce"
+content_hash = "sha256:d06b60cdfc6ddec44d78aadd9ca116b56a12aa14f54b50a7d1362b75abbace59"
+size = 538
+mtime_ms = 1796806098733
+storage_uri = "gcs://replit-rams-assets-kirk/rams/assets/repl:cf900b3f-04ce-456b-888c-760ecb412036/f5d87fdf-bd89-4a0a-8543-6f47a3ffc3ce/ffaf9c8b-4df8-4849-95e7-6bbf2511dfcc"
+storage_version_token = "1796806116816654"
+content_type = "image/png"
