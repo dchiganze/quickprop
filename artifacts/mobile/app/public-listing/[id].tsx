@@ -22,6 +22,7 @@ import { ListingImage } from '@/components/ListingImage';
 import { useColors } from '@/hooks/useColors';
 import { useAuth } from '@/contexts/AuthContext';
 import { offlineListingsCacheKey, parseOfflineListingsCache } from '@/lib/offline-listings-cache';
+import { canCreateFlyerFromPublicListing } from '@/lib/public-listing-flyer';
 import type { Property as MobileProperty } from '@/types';
 
 const screenWidth = Dimensions.get('window').width;
@@ -98,9 +99,11 @@ export default function PublicListingDetailScreen() {
   } : undefined);
   const canCreateFlyer = !!user
     && canUseStaffFlyer
-    && listingQuery.data?.property.id != null
-    && agencyListingsQuery.data?.properties.some(
-      (agencyProperty) => agencyProperty.id === listingQuery.data?.property.id,
+    && !!listingQuery.data?.property
+    && canCreateFlyerFromPublicListing(
+      listingQuery.data.property,
+      agencyListingsQuery.data?.properties,
+      user.id,
     );
   const photos = property?.photos.length
     ? property.photos
