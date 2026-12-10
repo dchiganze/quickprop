@@ -81,10 +81,20 @@ test('All of QuickProp combines public listings with only the agency-scoped draf
   ]);
 });
 
-test('agency draft cards open private details while live cards keep public details', () => {
+test('agency draft cards open private details while unrelated live cards keep public details', () => {
   assert.equal(shouldOpenPrivateListingDetails('agency', 'draft'), true);
   assert.equal(shouldOpenPrivateListingDetails('all', 'draft'), true);
   assert.equal(shouldOpenPrivateListingDetails('agency', 'published'), false);
   assert.equal(shouldOpenPrivateListingDetails('all', 'published'), false);
   assert.equal(shouldOpenPrivateListingDetails('my', 'draft'), true);
+});
+
+test('an agent opens their own published Search Inventory listing in private details', () => {
+  assert.equal(shouldOpenPrivateListingDetails('all', 'published', 42, '42'), true);
+  assert.equal(shouldOpenPrivateListingDetails('agency', 'published', '42', 42), true);
+});
+
+test('another agent keeps public-only access to a published listing', () => {
+  assert.equal(shouldOpenPrivateListingDetails('all', 'published', 42, 99), false);
+  assert.equal(shouldOpenPrivateListingDetails('agency', 'published', 42, undefined), false);
 });

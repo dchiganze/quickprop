@@ -28,8 +28,13 @@ export function buildAgencyDraftQueryParams(
 export function shouldOpenPrivateListingDetails(
   scope: ListingDraftScope,
   status: string,
+  listingAgentId?: string | number | null,
+  currentUserId?: string | number | null,
 ): boolean {
-  return scope === 'my' || status === 'draft';
+  const isOwnListing = listingAgentId != null
+    && currentUserId != null
+    && String(listingAgentId) === String(currentUserId);
+  return scope === 'my' || status === 'draft' || isOwnListing;
 }
 
 export function mergeAgencyListings<T extends { id: string }>(

@@ -1184,7 +1184,9 @@ export default function ListingsScreen() {
               </TouchableOpacity>
             ) : undefined}
             onPress={() => {
-              if (shouldOpenPrivateListingDetails(scope, item.status)) router.push(`/listing/${item.id}`);
+              if (shouldOpenPrivateListingDetails(scope, item.status, item.agentId, user?.id)) {
+                router.push(`/listing/${item.id}`);
+              }
               else router.push({ pathname: '/public-listing/[id]', params: { id: item.id } });
             }}
           />
